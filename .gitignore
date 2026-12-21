@@ -1,0 +1,21 @@
+# Môi trường và dữ liệu cục bộ, không đưa lên Git
+.venv/
+models/
+workspace/
+studio-projects/
+studio-ban-1.0/
+__pycache__/
+*.pyc
+.DS_Store
+# Video, âm thanh, phụ đề tạo ra
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.webm
+*.wav
+*.srt
+*.part
+# Key và cấu hình riêng
+.env
+*.key

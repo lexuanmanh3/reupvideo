@@ -1,0 +1,447 @@
+"""Loopback-only browser studio, run without host Docker access."""
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs, quote, unquote
+import engine as e
+
+HERE = Path(__file__).resolve().parent
+WORK = Path(os.environ.get("STUDIO_WORKSPACE", "/work")).resolve()
+ROOT = WORK / "studio-projects"
+PORT = int(os.environ.get("STUDIO_PORT", "7860"))
+TOKEN = secrets.token_urlsafe(32)
+LOCK = threading.RLock()
+THUMB_LOCK = threading.BoundedSemaphore(2)
+JOB = {"running": False, "progress": 0, "message": "", "project": None, "error": ""}
+MAX_UPLOAD = 20 * 1024**3
+ID = re.compile(r"[a-f0-9]{32}\Z")
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
+
+
+def safe_file(p):
+    p = Path(p)
+    if not p.is_relative_to(WORK):
+        raise ValueError("Tệp không thuộc workspace.")
+    for part in (p, *p.parents):
+        if part == WORK:
+            break
+        if part.is_symlink():
+            raise ValueError("Không hỗ trợ liên kết tượng trưng.")
+    if not p.is_file():
+        raise ValueError("Không tìm thấy tệp.")
+    return p
+
+
+def safe_dir(p):
+    if p.is_symlink() or not p.is_dir() or not p.resolve().is_relative_to(WORK):
+        raise ValueError("Thư mục dự án không hợp lệ.")
+    return p
+
+
+def project_dir(pid):
+    if not isinstance(pid, str) or not ID.fullmatch(pid):
+        raise ValueError("Mã dự án không hợp lệ.")
+    return safe_dir(ROOT / pid)
+
+
+def load(pid):
+    p = project_dir(pid)
+    return json.loads(safe_file(p/"project.json").read_text(encoding="utf-8"))
+
+
+def save(d):
+    p = project_dir(d["id"])
+    tmp = p / f"meta-{uuid.uuid4().hex}.tmp"
+    try:
+        with tmp.open("x", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, p/"project.json")
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def signature(p):
+    s = p.stat()
+    return [s.st_size, s.st_mtime_ns]
+
+
+def video(d):
+    p = safe_file(WORK / d["source"])
+    if signature(p) != d["signature"]:
+        raise ValueError("Tệp nguồn đã thay đổi. Hãy mở lại thành dự án mới.")
+    return p
+
+
+def make_project(pid, p, name):
+    info = e.probe(p)
+    d = {"id": pid, "name": name[:200], "source": str(p.relative_to(WORK)), "signature": signature(p),
+         "info": info, "scenes": [], "reviews": [], "plan": [{"start":0,"end":info["duration"]}],
+         "ratio":"16:9", "fit":"pad", "exports":[], "review_count":0, "plan_source":"manual", "subtitles":None}
+    save(d)
+    return d
+
+
+def projects():
+    out=[]
+    for p in sorted(ROOT.iterdir(),key=lambda p:p.stat().st_mtime,reverse=True):
+        if ID.fullmatch(p.name) and not p.is_symlink() and (p/"project.json").is_file():
+            try:
+                d=load(p.name)
+                out.append({"id":d["id"],"name":d["name"],"duration":d["info"]["duration"]})
+            except (ValueError,OSError,KeyError):
+                continue
+        if len(out)>=100:
+            break
+    return out
+
+
+def workspace_videos():
+    return [{"name": p.name, "bytes":p.stat().st_size} for p in sorted(WORK.iterdir())
+            if p.suffix.lower() in e.VIDEO_EXTS and p.is_file() and not p.is_symlink()][:200]
+
+
+def available():
+    if JOB["running"]:
+        raise ValueError("Đang có một tác vụ chạy. Chờ hoàn tất.")
+
+
+def begin(pid, label, task):
+    with LOCK:
+        available()
+        JOB.update(running=True, progress=0, message=label, project=pid,error="")
+    def progress(f, message):
+        with LOCK:
+            JOB.update(progress=max(0,min(1,f)), message=message)
+    def worker():
+        try:
+            task(progress)
+            with LOCK:
+                JOB.update(progress=1,message="Hoàn thành",running=False)
+        except (ValueError,OSError) as exc:
+            with LOCK:
+                JOB.update(running=False,error=str(exc)[:500],message="Chưa hoàn thành")
+        except Exception:
+            with LOCK:
+                JOB.update(running=False,error="Tác vụ gặp lỗi nội bộ. Kiểm tra định dạng, dung lượng và Docker.",message="Chưa hoàn thành")
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def textval(x, limit):
+    if not isinstance(x,str):
+        raise ValueError("Văn bản không hợp lệ.")
+    return x[:limit]
+
+
+def remote_settings(body):
+    if body.get("consent") is not True:
+        raise ValueError("Cần xác nhận cho phép gửi dữ liệu lên OpenRouter.")
+    key = textval(body.get("key"), 512).strip()
+    if len(key)<10 or any(ord(c)<33 or ord(c)>126 for c in key):
+        raise ValueError("API key không hợp lệ.")
+    return key
+
+
+def action(pid, name, body):
+    with LOCK:
+        available()
+        d = load(pid)
+        p = video(d)
+        if name=="plan":
+            d["plan"]=e.normalize_plan(body.get("clips"),d["info"]["duration"])
+            ratio,fit=body.get("ratio"),body.get("fit")
+            if ratio not in e.RATIOS or fit not in ("pad","crop"):
+                raise ValueError("Khung hình không hợp lệ.")
+            d.update(ratio=ratio,fit=fit,plan_source="manual")
+            save(d)
+        elif name=="suggest":
+            kind=body.get("kind")
+            if not d["scenes"] and not d["reviews"]:
+                raise ValueError("Hãy quét cảnh hoặc phân tích AI trước.")
+            d["plan"]=e.suggest(d["info"]["duration"],d["scenes"],d["reviews"],body.get("target"),kind)
+            d["plan_source"]="ai" if d["reviews"] else "heuristic"
+            d["ratio"]="9:16" if kind=="short" else "16:9"
+            save(d)
+        elif name=="scan":
+            sensitivity=e.number(body.get("sensitivity",10),3,40)
+            def task(progress):
+                d["scenes"]=e.scene_scan(p,d["info"]["duration"],progress,sensitivity)
+                video(d)
+                save(d)
+            begin(pid,"Đang quét cảnh",task)
+        elif name=="review":
+            key=remote_settings(body)
+            count=int(e.number(body.get("count",8),1,480))
+            model=textval(body.get("model",e.DEFAULT_MODEL),150).strip()
+            if not re.fullmatch(r"[a-zA-Z0-9_.:/~-]+", model):
+                raise ValueError("Tên model không hợp lệ.")
+            goal=textval(body.get("goal","Tìm hook và nội dung đáng giữ lại"),800)
+            def task(progress):
+                def checkpoint(reviews):
+                    video(d)
+                    d.update(reviews=reviews,review_count=len(reviews),review_state="partial")
+                    save(d)
+                d["reviews"]=e.ai_review(p,d["info"]["duration"],count,key,model,goal,progress,checkpoint)
+                d["review_count"]=len(d["reviews"])
+                d["review_state"]="complete"
+                video(d)
+                save(d)
+            begin(pid,"Đang phân tích bằng AI",task)
+        elif name=="aiplan":
+            key=remote_settings(body)
+            kind=body.get("kind")
+            target=e.number(body.get("target"),1,e.MAX_DURATION)
+            model=textval(body.get("model",e.DEFAULT_MODEL),150).strip()
+            if not re.fullmatch(r"[a-zA-Z0-9_.:/~-]+",model):
+                raise ValueError("Tên model không hợp lệ.")
+            goal=textval(body.get("goal","Dựng theo mạch nội dung"),800)
+            if not d["reviews"]:
+                raise ValueError("Hãy phân tích video bằng AI trước.")
+            def task(progress):
+                progress(.15,"Đang lập timeline theo nội dung")
+                clips,note=e.ai_plan(d["info"]["duration"],d["reviews"],target,kind,key,model,goal)
+                video(d)
+                d.update(plan=clips,plan_source="ai_story",plan_note=note,ratio="9:16" if kind=="short" else "16:9")
+                save(d)
+            begin(pid,"AI xây dựng timeline",task)
+        elif name=="render":
+            filename="edit-"+uuid.uuid4().hex[:12]+".mp4"
+            def task(progress):
+                result=e.render(p,d["info"],d["plan"],d["ratio"],d["fit"],project_dir(pid)/filename,progress)
+                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":d["ratio"]})
+                save(d)
+            begin(pid,"Đang xuất video",task)
+        elif name=="subtitle":
+            key=remote_settings(body)
+            filename="subtitle-"+uuid.uuid4().hex[:12]+".srt"
+            def task(progress):
+                count=e.transcribe(p,d["info"],d["plan"],key,project_dir(pid)/filename,progress)
+                d["subtitles"]={"filename":filename,"count":count}
+                save(d)
+            begin(pid,"Đang tạo phụ đề",task)
+        else:
+            raise ValueError("Tác vụ không hợp lệ.")
+        return d
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version="HTTP/1.0"
+
+    def log_message(self,*args):
+        pass  # no access logs, media names, key, or API response dumps
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(90)
+
+    def valid_host(self):
+        return self.headers.get("Host","") in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+
+    def headers_base(self):
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+    def send_bytes(self, data, mime, code=200):
+        self.send_response(code)
+        self.headers_base()
+        self.send_header("Content-Type",mime)
+        self.send_header("Content-Length",str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_json(self, d, code=200):
+        self.send_bytes(json.dumps(d,ensure_ascii=False).encode(), "application/json; charset=utf-8",code)
+
+    def error_json(self, exc):
+        self.send_json({"error":str(exc)[:500]},400)
+
+    def json_body(self):
+        if self.headers.get_content_type()!="application/json":
+            raise ValueError("Cần JSON.")
+        n=int(self.headers.get("Content-Length","0"))
+        if not 0 < n <= 256*1024:
+            raise ValueError("Yêu cầu quá lớn hoặc rỗng.")
+        d=json.loads(self.rfile.read(n))
+        if not isinstance(d,dict):
+            raise ValueError("Yêu cầu không hợp lệ.")
+        return d
+
+    def send_file(self,p,mime,download=False):
+        p=safe_file(p)
+        total=p.stat().st_size
+        start,end=0,total-1
+        code=200
+        range_=self.headers.get("Range")
+        if range_:
+            m=re.fullmatch(r"bytes=(\d*)-(\d*)",range_)
+            if not m or not (m[1] or m[2]):
+                self.send_response(416); self.send_header("Content-Range",f"bytes */{total}"); self.end_headers(); return
+            if m[1]:
+                start=int(m[1]); end=min(int(m[2]),end) if m[2] else end
+            else:
+                start=max(0,total-int(m[2]))
+            if start>end or start>=total:
+                self.send_response(416); self.send_header("Content-Range",f"bytes */{total}"); self.end_headers(); return
+            code=206
+        self.send_response(code)
+        self.headers_base()
+        self.send_header("Content-Type",mime)
+        self.send_header("Accept-Ranges","bytes")
+        self.send_header("Content-Length",str(max(0,end-start+1)))
+        if code==206:
+            self.send_header("Content-Range",f"bytes {start}-{end}/{total}")
+        if download:
+            self.send_header("Content-Disposition","attachment; filename*=UTF-8''"+quote(p.name))
+        self.end_headers()
+        if self.command=="HEAD":
+            return
+        with p.open("rb") as f:
+            f.seek(start)
+            remaining=end-start+1
+            while remaining>0:
+                b=f.read(min(1024*1024,remaining))
+                if not b: break
+                self.wfile.write(b)
+                remaining-=len(b)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        try:
+            if not self.valid_host():
+                self.send_json({"error":"Chỉ truy cập từ localhost."},403); return
+            req=urlsplit(self.path)
+            path=req.path
+            if path in STATIC:
+                name,mime=STATIC[path]
+                self.send_bytes((HERE/name).read_bytes(),mime)
+            elif path=="/api/session":
+                with LOCK:
+                    self.send_json({"token":TOKEN,"projects":projects(),"files":workspace_videos(),"job":dict(JOB)})
+            elif path=="/api/status":
+                with LOCK: self.send_json(dict(JOB))
+            else:
+                m=re.fullmatch(r"/api/project/([a-f0-9]{32})(?:/([a-z]+))?",path)
+                if not m:
+                    self.send_json({"error":"Không tìm thấy."},404); return
+                pid,kind=m[1],m[2]
+                d=load(pid)
+                q=parse_qs(req.query)
+                if not kind:
+                    self.send_json(d)
+                elif kind=="video":
+                    p=video(d)
+                    mime={".mp4":"video/mp4",".m4v":"video/mp4",".mov":"video/quicktime",".webm":"video/webm",".mkv":"video/x-matroska"}[p.suffix.lower()]
+                    self.send_file(p,mime)
+                elif kind=="thumb":
+                    at=e.number(q.get("t",[0])[0],0,max(0,d["info"]["duration"]-.05))
+                    with THUMB_LOCK:
+                        self.send_bytes(e.thumb(video(d),at),"image/jpeg")
+                elif kind=="output":
+                    filename=q.get("name",[""])[0]
+                    allowed=[x["filename"] for x in d["exports"]]
+                    if d["subtitles"]: allowed.append(d["subtitles"]["filename"])
+                    if filename not in allowed:
+                        raise ValueError("Tệp xuất không hợp lệ.")
+                    self.send_file(project_dir(pid)/filename,"video/mp4" if filename.endswith(".mp4") else "application/x-subrip",q.get("download")==["1"])
+                else:
+                    self.send_json({"error":"Không tìm thấy."},404)
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        except (ValueError,OSError,KeyError) as exc:
+            try: self.error_json(exc)
+            except (BrokenPipeError,ConnectionResetError): pass
+
+    def do_POST(self):
+        try:
+            if not self.valid_host() or self.headers.get("X-Studio-Token")!=TOKEN:
+                self.send_json({"error":"Phiên truy cập không hợp lệ. Tải lại trang."},403); return
+            origin=self.headers.get("Origin")
+            if origin and origin!="http://"+self.headers["Host"]:
+                self.send_json({"error":"Không cho phép truy cập chéo nguồn."},403); return
+            req=urlsplit(self.path)
+            if req.path=="/api/upload":
+                self.upload(req)
+            elif req.path=="/api/register":
+                body=self.json_body()
+                name=body.get("name")
+                if not isinstance(name,str) or name not in {x["name"] for x in workspace_videos()}:
+                    raise ValueError("Chọn video có trong workspace.")
+                with LOCK:
+                    available()
+                    pid=uuid.uuid4().hex
+                    folder=ROOT/pid
+                    folder.mkdir(mode=0o700)
+                    try:
+                        d=make_project(pid,safe_file(WORK/name),name)
+                    except Exception:
+                        shutil.rmtree(folder)
+                        raise
+                self.send_json(d)
+            else:
+                m=re.fullmatch(r"/api/project/([a-f0-9]{32})/([a-z]+)",req.path)
+                if not m:
+                    self.send_json({"error":"Không tìm thấy."},404); return
+                self.send_json(action(m[1],m[2],self.json_body()))
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        except (ValueError,OSError,KeyError,TypeError) as exc:
+            try: self.error_json(exc)
+            except (BrokenPipeError,ConnectionResetError): pass
+
+    def upload(self, req):
+        name=unquote(req.query[5:]) if req.query.startswith("name=") else ""
+        suffix=Path(name).suffix.lower()
+        if suffix not in e.VIDEO_EXTS or len(name)>250:
+            raise ValueError("Chọn MP4, MOV, M4V, MKV hoặc WebM.")
+        size=int(self.headers.get("Content-Length","0"))
+        if not 0<size<=MAX_UPLOAD:
+            raise ValueError("Video rỗng hoặc vượt 20 GiB. Với tệp lớn hãy chép vào workspace.")
+        with LOCK:
+            available()
+            if shutil.disk_usage(ROOT).free < size+1024**3:
+                raise ValueError("Không đủ dung lượng trống (cần thêm ít nhất 1 GiB).")
+            pid=uuid.uuid4().hex
+            folder=ROOT/pid
+            folder.mkdir(mode=0o700)
+            JOB.update(running=True,progress=0,message="Đang nhập video",project=pid,error="")
+        try:
+            p=folder/("source"+suffix)
+            remaining=size
+            with p.open("xb") as f:
+                while remaining:
+                    b=self.rfile.read(min(1024*1024,remaining))
+                    if not b: raise ValueError("Tải video chưa hoàn tất.")
+                    f.write(b)
+                    remaining-=len(b)
+                    with LOCK: JOB["progress"]=(size-remaining)/size
+            d=make_project(pid,p,Path(name).name)
+        except Exception:
+            shutil.rmtree(folder)
+            raise
+        finally:
+            with LOCK: JOB.update(running=False,message="Nhập video kết thúc",progress=1)
+        self.send_json(d)
+
+
+def main():
+    if not WORK.is_dir() or ROOT.is_symlink():
+        raise SystemExit("Workspace không hợp lệ.")
+    ROOT.mkdir(mode=0o700,exist_ok=True)
+    safe_dir(ROOT)
+    print(f"VideoAgent Studio đang chạy: http://localhost:{PORT}",flush=True)
+    ThreadingHTTPServer(("0.0.0.0",PORT), Handler).serve_forever()
+
+
+if __name__=="__main__":
+    main()

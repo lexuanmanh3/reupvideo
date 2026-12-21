@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VideoAgent Studio</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header class="top"><div class="brand"><span class="logo">▶</span><div><strong>VideoAgent Studio</strong><small>Mac · Local editor</small></div></div><div class="status"><span class="dot"></span> <span id="connection">Đang kết nối...</span></div></header>
+<div class="layout">
+<aside>
+  <h2>Dự án</h2><button id="new" class="primary full">＋ Nhập video</button>
+  <div id="projects" class="projects"></div>
+  <section class="sidebar-bottom"><strong>Video trong workspace</strong><select id="files"><option value="">Chọn video</option></select><button id="register" class="full">Mở video có sẵn</button><small>Video dài có thể chép vào thư mục workspace rồi mở trực tiếp, không cần tải lên lại.</small><button id="refresh" class="subtle full">Làm mới danh sách</button></section>
+</aside>
+<main>
+  <section id="welcome" class="welcome">
+    <div class="welcome-card"><div class="welcome-icon">▶</div><h1>Bắt đầu dựng video</h1><p>Nhập video để xem trước, quét cảnh, tạo timeline và xuất video ngang hoặc Shorts.</p><div id="drop" class="drop"><strong>Kéo thả video vào đây</strong><span>MP4 · MOV · M4V · MKV · WebM</span><button id="choose" class="primary">Chọn video</button></div><small>Chỉ sử dụng video bạn có quyền chỉnh sửa. Video được xử lý trong workspace trên máy; chỉ gửi các đoạn mẫu khi bạn bật phân tích AI.</small></div>
+  </section>
+  <input type="file" id="upload" accept=".mp4,.mov,.m4v,.mkv,.webm" hidden>
+  <div id="notice" class="notice" hidden></div>
+  <section id="progress" class="job" hidden><div><strong id="jobText"></strong><span id="jobPct"></span></div><progress id="jobBar" max="1" value="0"></progress><small id="jobHelp">Có thể mất nhiều thời gian với video dài. Giữ Docker và Terminal đang chạy.</small></section>
+  <div id="editor" hidden>
+    <div class="project-heading"><div><h1 id="title">Video</h1><p id="meta"></p></div><button class="primary" id="render">Xuất MP4</button></div>
+    <div class="workbench">
+      <section class="panel preview-panel"><div class="panel-head"><h2>Xem trước nguồn</h2><span class="tag" id="duration"></span></div><div class="player"><video id="player" controls playsinline preload="metadata"></video></div><small id="previewHelp">Nhấn vào cảnh hoặc hook để chuyển tới vị trí trong video. Một số codec cần mở bằng trình phát ngoài.</small><div class="timeline-strip" id="strip"></div><div class="strip-times"><span>00:00</span><span id="stripEnd">00:00</span></div></section>
+      <section class="panel controls-panel"><div class="panel-head"><h2>Dựng tự động</h2></div><div class="seg"><button class="active" id="longMode">Video dài</button><button id="shortMode">Shorts</button></div><label>Thời lượng mục tiêu <span id="targetUnit">(phút)</span><input id="target" type="number" min=".1" step=".1" value="5"></label><button id="suggest" class="primary full">Tạo timeline gợi ý</button><small id="suggestHelp">Quét cảnh để có gợi ý theo kỹ thuật; dùng AI để ưu tiên nội dung và hook.</small><div class="sep"></div><label>Tỷ lệ khung hình<select id="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label><label>Khung hình<select id="fit"><option value="pad">Giữ toàn ảnh (viền đen)</option><option value="crop">Cắt giữa khung hình</option></select></label><button id="savePlan" class="full">Lưu timeline</button><small>Xuất 720p, H.264/AAC. Kiểm tra khung hình trước khi dùng chế độ cắt giữa.</small></section>
+    </div>
+    <div class="panel analysis-panel">
+      <nav class="tabs"><button class="active" data-tab="scenes">Cảnh quay <span id="sceneCount"></span></button><button data-tab="ai">Phân tích AI & hook <span id="aiCount"></span></button><button data-tab="timeline">Timeline <span id="clipCount"></span></button><button data-tab="exports">Kết quả</button></nav>
+      <section id="scenes" class="tab-content"><div class="panel-head"><div><h2>Nhận diện cảnh quay</h2><small>Quét điểm chuyển cảnh theo hình ảnh, hoàn toàn cục bộ trong ứng dụng.</small></div><button id="scan" class="primary">Quét cảnh</button></div><div class="scan-setting"><label>Ngưỡng thay đổi <input id="sensitivity" type="number" min="3" max="40" value="10"></label><small>Thấp hơn = nhạy hơn.</small></div><div id="sceneCards" class="scene-grid"></div><div class="pagination"><button id="prevScene">← Trước</button><span id="scenePage"></span><button id="nextScene">Sau →</button></div></section>
+      <section id="ai" class="tab-content" hidden><div class="panel-head"><div><h2>Phân tích nội dung bằng AI</h2><small>VideoAgent Light · OpenRouter</small></div></div><div class="ai-settings"><label>Model nhận video<input id="model" value="qwen/qwen3.8-omni-flash" autocomplete="off"></label><label>Số đoạn mẫu (tối đa 30 giây/đoạn)<input id="sampleCount" type="number" min="1" max="480" value="8"></label><label class="wide">Mục tiêu dựng<textarea id="goal" rows="2">Tìm hook hấp dẫn, cảnh quan trọng và nội dung đáng giữ lại, giữ mạch kể chuyện.</textarea></label><label class="wide">OpenRouter API key<input id="key" type="password" placeholder="Nhập key riêng, có giới hạn chi tiêu" autocomplete="off"></label></div><p class="hint" id="coverage"></p><label class="check"><input id="consent" type="checkbox"> Tôi cho phép gửi hình ảnh và âm thanh của các đoạn mẫu tới OpenRouter và nhà cung cấp model; có thể phát sinh phí.</label><div class="actions"><button id="review" class="primary">Phân tích & tìm hook</button><button id="fullReview">Chọn toàn bộ đoạn</button><button id="aiPlan">AI lập timeline theo nội dung</button><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Tạo API key ↗</a></div><div id="reviewCards" class="review-list"></div></section>
+      <section id="timeline" class="tab-content" hidden><div class="panel-head"><div><h2>Timeline dựng</h2><small id="planTotal"></small></div><div class="actions"><button id="addClip">＋ Thêm đoạn</button><button id="resetPlan">Giữ toàn bộ</button></div></div><p id="planSource" class="hint"></p><div class="table-wrap"><table><thead><tr><th>#</th><th>Bắt đầu (giây)</th><th>Kết thúc (giây)</th><th>Thời lượng</th><th>Thao tác</th></tr></thead><tbody id="clips"></tbody></table></div><small>Chỉnh các mốc thời gian, kéo thứ tự bằng nút lên/xuống. Video gốc không bị sửa.</small><div class="sep"></div><h2>Phụ đề tự động</h2><p class="hint">Xuất SRT theo timeline hiện tại, chia đoạn âm thanh 8 giây. Mốc thời gian gần đúng, chưa burn-in vào MP4.</p><label>OpenRouter API key<input id="subKey" type="password" placeholder="Nhập key" autocomplete="off"></label><label class="check"><input id="subConsent" type="checkbox"> Cho phép gửi âm thanh của các đoạn timeline đến OpenRouter, có thể tốn phí.</label><button id="subtitle" class="primary">Tạo phụ đề SRT</button></section>
+      <section id="exports" class="tab-content" hidden><div class="panel-head"><h2>Video và phụ đề đã xuất</h2></div><div id="outputs"></div></section>
+    </div>
+  </div>
+</main>
+</div>
+<script src="/app.js"></script>
+</body></html>

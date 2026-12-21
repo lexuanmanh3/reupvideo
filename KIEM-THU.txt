@@ -1,0 +1,25 @@
+KẾT QUẢ KIỂM THỬ TRƯỚC KHI BÀN GIAO
+Môi trường: Linux x86_64 workspace, Python 3.12, FFmpeg có sẵn.
+- PASS kiểm tra cú pháp Python, JavaScript và Bash.
+- PASS tham chiếu ID của phần tử HTML từ JavaScript.
+- PASS video mẫu 6 giây: phát hiện đúng các cảnh đổi màu tại giây 2 và 4.
+- PASS trích ảnh thumbnail.
+- PASS ghép hai đoạn, xuất đủ luồng hình/âm thanh đúng thời lượng: 16:9
+  (1280x720), 9:16 (720x1280, crop, có tạo âm thanh im lặng cho nguồn
+  không tiếng), 1:1 (720x720).
+- PASS quét hết video tổng hợp 3700 giây (1h01m40s, 64x64, 1 fps),
+  nhận diện đúng điểm đổi cảnh tại giây 1800. Không phải benchmark phim
+  1080p hay xác nhận tốc độ trên Mac.
+- PASS lập timeline dài hơn một giờ theo thuật toán cục bộ.
+- PASS quy trình API HTTP thật: upload, scan, thumbnail, gợi ý timeline,
+  render, tải byte-range, từ chối timestamp sai và đường dẫn vượt phạm vi,
+  từ chối Host sai, thiếu token, Origin sai và thiếu đồng ý gửi AI.
+- PASS kiểm tra JSON/mốc thời gian AI, từ chối đoạn chưa phân tích, trùng,
+  vượt thời lượng. Kiểm thử OpenRouter bằng client giả lập, cùng trích
+  video/âm thanh FFmpeg thật và tạo SRT. Không gọi dịch vụ trả phí thật.
+- CHƯA kiểm thử UI trực quan trong Chromium: môi trường thiếu binary
+  trình duyệt (Playwright không khởi chạy được). Không tuyên bố UI đã
+  kiểm thử end-to-end trên trình duyệt.
+- CHƯA chạy Docker Desktop/ARM64 trên máy Mac thực tế, chưa gọi API thật,
+  chưa render phim 1 giờ với độ phân giải bình thường. Cần thử trên máy
+  người dùng. Backend kiểm thử Linux thành công không đảm bảo mọi máy.

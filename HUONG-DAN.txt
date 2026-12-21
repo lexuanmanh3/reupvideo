@@ -1,0 +1,73 @@
+VIDEOAGENT STUDIO M1 — BẢN GUI THỬ NGHIỆM 1.0
+============================================
+Yêu cầu: Docker Desktop đang chạy. Image videoagent-mac:07e9286 từ bộ
+VideoAgent-Mac-M1 trước đó đã build thành công. Không cần build image mới,
+không cần sudo, Homebrew, Gradio hay Python riêng. GUI HTML + Python có sẵn
+trong Docker image, tránh thêm thư viện cài đặt không cần thiết.
+
+CÁCH MỞ
+1. Giải nén VideoAgent-Studio-M1.zip trong Downloads.
+2. Mở Terminal, dán:
+   cd ~/Downloads/VideoAgent-Studio-M1
+   bash 04-mo-studio.sh
+3. Chrome/Safari tự mở http://localhost:7860 (nếu không, mở thủ công).
+4. Giữ Terminal và Docker Desktop chạy. Ctrl+C để dừng. Nếu bộ cài cũ
+   nằm nơi khác, dùng: bash 04-mo-studio.sh "/đường/dẫn/VideoAgent-Mac-M1"
+
+SỬ DỤNG
+- Nhập video bằng kéo thả (tối đa 20 GiB, 4 giờ), hoặc chép vào thư mục
+  ~/Downloads/VideoAgent-Mac-M1/workspace và chọn video có sẵn. Video gốc
+  không bị ghi đè. Nên thử video ngắn trước để kiểm tra máy.
+- Bấm Quét cảnh: FFmpeg hạ độ phân giải và lấy 5 hình/giây, phân tích
+  chuyển cảnh, không gửi video qua mạng. Có thể bỏ sót chuyển cảnh rất nhanh.
+- Tab Phân tích AI & hook: nhập key OpenRouter riêng có giới hạn chi tiêu,
+  xác nhận gửi video/âm thanh. Chọn số đoạn mẫu (30 giây/đoạn) hoặc toàn bộ.
+  Model mặc định lấy từ cấu hình VideoAgent gốc; có thể đổi model hỗ trợ
+  video nếu nhà cung cấp đổi model. Giá và khả năng model phụ thuộc API.
+  Key không lưu trên đĩa, không truyền vào tham số FFmpeg, không in log.
+- Nút AI lập timeline theo nội dung gửi bản tóm tắt các đoạn đã phân tích
+  thêm một yêu cầu văn bản để AI chọn và sắp xếp đoạn theo mục tiêu. Nhập
+  lại key, xác nhận. Chỉ chấp nhận mốc nằm trong các đoạn đã phân tích,
+  không lặp và không vượt thời lượng mục tiêu. Cần kiểm tra mạch kể.
+- Gợi ý Shorts: chọn độ dài giây (tối đa 180 giây) và tạo timeline.
+  Nếu không AI, chọn đoạn có nhiều điểm cắt; đây chỉ là heuristic.
+  Nếu có AI, chọn vùng bắt đầu từ hook được chấm điểm cao trong các đoạn mẫu.
+- Gợi ý Video dài: chọn phút. AI ưu tiên các đoạn có điểm cao, xếp theo
+  thời gian nguồn. Không có AI thì lấy mẫu trải đều; không hiểu câu chuyện.
+  Nếu thời lượng các đoạn đã phân tích không đủ mục tiêu, timeline có thể
+  ngắn hơn yêu cầu. Kiểm tra nội dung và thứ tự trước khi xuất.
+- Tab Timeline: thêm, xóa, sắp xếp, sửa thời gian và tỷ lệ. Xuất MP4
+  720p theo tỷ lệ: 1280x720 / 720x1280 / 720x720. Chế độ cắt giữa khung
+  không có tự bám mặt. Có thể chọn giữ nguyên ảnh với viền.
+- Phụ đề: xác nhận gửi âm thanh cho API, tạo SRT gần đúng theo đoạn 8 giây,
+  tối đa 120 yêu cầu/lần (khoảng 16 phút). SRT rời, chưa đốt chữ vào MP4.
+- Kết quả nằm trong workspace/studio-projects/<mã dự án>, có thể tải từ tab
+  Kết quả. Một tác vụ nặng chạy mỗi lần. Dừng container sẽ dừng tác vụ.
+  Giữ dung lượng trống đủ cho video nhập, các đoạn render và file xuất.
+
+QUYỀN RIÊNG TƯ & GIỚI HẠN
+- Chỉ dùng video, hình ảnh, âm thanh có quyền sử dụng. Không có chức năng
+  né nhận diện bản quyền hoặc đảm bảo không bị khiếu nại.
+- Docker port gắn 127.0.0.1, không công khai ra Internet. Không gắn Docker
+  socket, không chạy privileged, root filesystem chỉ đọc, chỉ gắn
+  workspace được cấp và mã GUI chỉ đọc.
+- Container có mạng để trình duyệt truy cập và gọi API khi được bật.
+  Chế độ quét/xuất không gọi API theo mã GUI, nhưng không phải sandbox
+  network=none. Không phải cam kết tuyệt đối về an toàn.
+- Không tự chạy Pi Agent với quyền ghi tự do; GUI dùng FFmpeg và luồng
+  OpenRouter cùng cấu hình với VideoAgent Light. Không thay đổi bộ cài gốc.
+- Giới hạn nguồn 4 giờ là tham số phần mềm, không phải cam kết hiệu năng.
+  Mac M1/RAM/dung lượng ảnh hưởng tốc độ. Render CPU 2 luồng, không dùng
+  Metal/VideoToolbox trong container. Mỗi lần chỉ xuất một video.
+- Chưa kiểm thử trực tiếp trên Mac M1, Docker Desktop hay API thật.
+  Kết quả AI là gợi ý, không bảo đảm timestamp, chất lượng hoặc chính xác.
+  Cần kiểm tra một dự án ngắn trước khi đưa video dài hay dữ liệu riêng tư.
+
+XỬ LÝ SỰ CỐ
+- Docker Engine chưa chạy: mở Docker Desktop, chờ rồi chạy lại lệnh.
+- 7860 đã có tiến trình sử dụng: dừng ứng dụng đang dùng cổng nếu là
+  ứng dụng bạn biết, rồi chạy lại.
+- Video nguồn không phát trong trình duyệt: có thể do HEVC/MKV, thử xuất
+  H.264 MP4 trước; quét cảnh vẫn có thể chạy nếu FFmpeg đọc được.
+- API lỗi 401/402/429: kiểm tra key, số dư, giới hạn. Không gửi key qua chat.
+- Nếu muốn chạy lại Studio: Ctrl+C, sau đó chạy bash 04-mo-studio.sh.
