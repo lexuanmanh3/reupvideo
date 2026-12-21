@@ -50,9 +50,15 @@ const PRESETS={openrouter:[["qwen/qwen3.8-omni-flash","video + âm thanh, rẻ"]
  vilao:[["gemini-3.1","Gemini qua Vilao; bấm Tải danh sách model để kiểm tra tên đúng"],["gpt-5.5","nhận ảnh, nên chọn gửi khung hình"],["claude-sonnet-5-5","nhận ảnh, nên chọn gửi khung hình"],["deepseek-v4","chỉ văn bản, dùng cho AI lập timeline"]]};
 function keyName(){return "studio-key-"+$("provider").value}
 function loadKey(){let k="";try{k=localStorage.getItem(keyName())||""}catch(e){}$("rememberKey").checked=!!k;$("key").value=k;keyState()}
-function keyState(){$("keyState").textContent=$("key").value?"✓ đã nhập":"chưa nhập";$("keyState").className=$("key").value?"ok":""}
+function keyState(){setTimeout(aiSummary,0);$("keyState").textContent=$("key").value?"✓ đã nhập":"chưa nhập";$("keyState").className=$("key").value?"ok":""}
 function storeKey(){try{if($("rememberKey").checked&&$("key").value)localStorage.setItem(keyName(),$("key").value);else localStorage.removeItem(keyName())}catch(e){}keyState()}
-function needKey(){if(!$("key").value.trim()){$("key").focus();throw Error("Nhập API key của "+pname()+" ở ô API key (ngay dưới Nhà cung cấp API).")}}
+function needKey(){if(!$("key").value.trim()){openSettings();$("key").focus();throw Error("Chưa có API key của "+pname()+". Dán key vào ô API key trong Cài đặt AI.")}}
+const AI_PREF="studio-ai-settings";
+function savePrefs(){try{localStorage.setItem(AI_PREF,JSON.stringify({provider:$("provider").value,model:$("model").value,pModel:$("pModel").value,vModel:$("vModel").value}))}catch(e){}aiSummary()}
+function loadPrefs(){try{const p=JSON.parse(localStorage.getItem(AI_PREF)||"{}");if(p.provider&&[...$("provider").options].some(o=>o.value===p.provider))$("provider").value=p.provider;return p}catch(e){return {}}}
+function aiSummary(){const hasKey=!!$("key").value.trim();const m=$("model").value||"(chưa chọn)";$("aiChip").textContent=pname()+" · "+(hasKey?"✓ key":"chưa có key");$("aiChip").className=hasKey?"ok":"bad";$("aiSummary").textContent="Đang dùng "+pname()+" · model "+m+" · "+(hasKey?"đã có API key":"chưa có API key");$("pModelView").value=$("pModel").value||m;$("vModelView").value=$("vModel").value||"(chưa chọn, đặt trong Cài đặt AI)"}
+function openSettings(){$("aiSettings").hidden=false;setTimeout(()=>($("key").value?$("model"):$("key")).focus(),0)}
+function closeSettings(){$("aiSettings").hidden=true;savePrefs()}
 function setProvider(){let p=$("provider").value;loadKey();$("keyLink").href=p==="vilao"?"https://vilao.ai/":"https://openrouter.ai/keys";let list=$("modelList");list.replaceChildren();modelMeta={};for(const [id,label] of PRESETS[p]||[]){let o=new Option(label,id);list.append(o);modelMeta[id]=label}if(!(PRESETS[p]||[]).some(x=>x[0]===$("model").value))$("model").value=(providers[p]&&providers[p].default)||(PRESETS[p]||[[""]])[0][0];if(p==="vilao"&&$("media").value==="video")$("media").value="auto";modelInfo()}
 function modelInfo(){let m=modelMeta[$("model").value];$("modelInfo").textContent=m?("Model: "+m+"."):"Model tự nhập. Nếu model không nhận video, chọn gửi khung hình."}
 function total(){return clips.reduce((v,c)=>v+Number(c.end)-Number(c.start),0)}
@@ -98,9 +104,10 @@ $("transcriptSearch").oninput=renderTranscript;$("showCaptions").onchange=setCap
 $("pBuild").onclick=perform(async()=>{current=await api(base()+"/promptsave",promptBody());renderPrompt.for=current.id;renderPrompt();notice("Đã tạo prompt.",true)});
 $("vRun").onclick=perform(async()=>{needKey();if(!$("vModel").value.trim())throw Error("Nhập model tạo video.");if(!$("vConsent").checked)throw Error("Cần tick đồng ý tạo video.");current=await api(base()+"/promptsave",promptBody());let n=current.video_prompt.segments.length;if(!confirm("Tạo "+n+" đoạn video bằng "+$("vModel").value+" qua "+pname()+"? Mỗi đoạn tốn phí và có thể mất vài phút."))return;lastTask="batch";await task("generate",{consent:true,key:$("key").value.trim(),provider:$("provider").value,video_model:$("vModel").value.trim(),seconds:Number($("vSeconds").value)})});
 $("joinSel").onclick=perform(async()=>{let names=current.exports.map(x=>x.filename).filter(n=>joinPick.has(n));if(!confirm("Nối "+names.length+" video theo thứ tự trong danh sách (mới nhất ở trên)?"))return;names.reverse();joinPick.clear();lastTask="batch";await task("stitch",{names})});
-$("provider").onchange=setProvider;$("key").oninput=storeKey;$("rememberKey").onchange=storeKey;$("model").oninput=modelInfo;$("sampling").onchange=coverage;
+$("provider").onchange=()=>{setProvider();savePrefs()};$("model").onchange=savePrefs;$("pModel").onchange=savePrefs;$("vModel").onchange=savePrefs;
+$("openSettings").onclick=$("openSettings2").onclick=openSettings;$("closeSettings").onclick=$("saveSettings").onclick=closeSettings;$("aiSettings").onclick=e=>{if(e.target===$("aiSettings"))closeSettings()};document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("aiSettings").hidden)closeSettings()});$("key").oninput=storeKey;$("rememberKey").onchange=storeKey;$("model").oninput=modelInfo;$("sampling").onchange=coverage;
 document.querySelectorAll("#hookFilter [data-src]").forEach(b=>b.onclick=()=>{hookFilter=b.dataset.src;document.querySelectorAll("#hookFilter [data-src]").forEach(x=>x.classList.toggle("active",x===b));renderReviews()});
-setProvider();
+const _prefs=loadPrefs();setProvider();if(_prefs.model)$("model").value=_prefs.model;$("pModel").value=_prefs.pModel||"";$("vModel").value=_prefs.vModel||"";modelInfo();aiSummary();
 $("player").onerror=()=>{$("previewHelp").textContent="Trình duyệt không phát được codec nguồn. Có thể quét cảnh và xuất MP4 H.264 để xem."};
 $("notice").onclick=()=>{$("notice").hidden=true};
 refresh(true).catch(err);setInterval(poll,1500);

@@ -2,7 +2,17 @@
 <html lang="vi">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VideoAgent Studio</title><link rel="stylesheet" href="/style.css"></head>
 <body>
-<header class="top"><div class="brand"><span class="logo">▶</span><div><strong>VideoAgent Studio</strong><small>Mac · Local editor</small></div></div><div class="status"><span class="dot"></span> <span id="connection">Đang kết nối...</span></div></header>
+<header class="top"><div class="brand"><span class="logo">▶</span><div><strong>VideoAgent Studio</strong><small>Mac · Local editor</small></div></div><div class="top-right"><button id="openSettings" class="ai-chip" title="Cài đặt AI"><span>⚙ Cài đặt AI</span> <small id="aiChip"></small></button><div class="status"><span class="dot"></span> <span id="connection">Đang kết nối...</span></div></div></header>
+<div id="aiSettings" class="drawer-wrap" hidden><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="aiSettingsTitle"><div class="panel-head"><div><h2 id="aiSettingsTitle">Cài đặt AI</h2><small>Dùng chung cho phân tích hook, AI lập timeline, phụ đề qua API, viết prompt và tạo video.</small></div><button id="closeSettings" class="subtle" aria-label="Đóng">✕</button></div>
+  <div class="settings-grid"><label>Nhà cung cấp API<select id="provider"><option value="openrouter">OpenRouter</option><option value="vilao">Vilao</option></select></label>
+  <div class="field"><label for="key"><span class="label-row">API key <small id="keyState"></small></span></label><input id="key" type="password" placeholder="Dán API key của nhà cung cấp đã chọn" autocomplete="off"><label class="check inline"><input id="rememberKey" type="checkbox"> Ghi nhớ key trên trình duyệt này (không ghi vào file dự án)</label></div>
+  <div class="actions"><button id="loadModels">Tải danh sách model</button><a id="keyLink" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Tạo API key ↗</a></div>
+  <div class="sep"></div>
+  <label>Model phân tích video (nhận hình/video)<input id="model" list="modelList" value="qwen/qwen3.8-omni-flash" autocomplete="off" spellcheck="false"><datalist id="modelList"></datalist></label>
+  <p class="hint" id="modelInfo"></p>
+  <label>Model viết prompt (văn bản)<input id="pModel" list="modelList" autocomplete="off" spellcheck="false" placeholder="Để trống = dùng model phân tích"></label>
+  <label>Model tạo video<input id="vModel" list="modelList" autocomplete="off" spellcheck="false" placeholder="VD: sora-2, veo-3… (bấm Tải danh sách model)"></label>
+  </div><div class="actions drawer-foot"><button id="saveSettings" class="primary">Xong</button><span class="hint">Cài đặt được lưu trên trình duyệt này.</span></div></aside></div>
 <div class="layout">
 <aside>
   <h2>Dự án</h2><button id="new" class="primary full">＋ Nhập video</button>
@@ -33,16 +43,15 @@
         <div id="transcriptBox" class="transcript" hidden><div class="transcript-head"><input id="transcriptSearch" type="search" placeholder="Tìm trong lời thoại..." autocomplete="off"><label class="check inline"><input id="showCaptions" type="checkbox" checked> Hiện phụ đề trên video</label></div><div id="transcriptList" class="transcript-list"></div></div>
         <div class="sep"></div>
         <div class="panel-head"><div><h2>Phân tích nội dung bằng AI</h2><small>Gửi đoạn mẫu kèm lời thoại cho model để chấm hook chính xác hơn.</small></div></div>
-        <div class="ai-settings"><label>Nhà cung cấp API<select id="provider"><option value="openrouter">OpenRouter</option><option value="vilao">Vilao</option></select></label>
-        <div class="field"><label for="key"><span class="label-row">API key <small id="keyState"></small></span></label><input id="key" type="password" placeholder="Dán API key của nhà cung cấp đã chọn" autocomplete="off"><label class="check inline"><input id="rememberKey" type="checkbox"> Ghi nhớ key trên trình duyệt này (không ghi vào file dự án)</label></div>
-        <label class="wide">Model<input id="model" list="modelList" value="qwen/qwen3.8-omni-flash" autocomplete="off" spellcheck="false"><datalist id="modelList"></datalist></label>
+        <p class="ai-summary"><span id="aiSummary"></span> <button id="openSettings2" class="subtle small-btn">Đổi cài đặt AI</button></p>
+        <div class="ai-settings">
         <label>Gửi cho model<select id="media"><option value="auto">Tự động (video, nếu model không nhận thì dùng khung hình)</option><option value="video">Đoạn video có âm thanh</option><option value="frames">8 khung hình + lời thoại (mọi model có thị giác)</option></select></label>
         <label>Chọn đoạn để phân tích<select id="sampling"><option value="uniform">Trải đều cả video</option><option value="hooks">Ưu tiên các hook tìm được trên máy (tiết kiệm)</option></select></label>
         <label>Số đoạn mẫu (tối đa 30 giây/đoạn)<input id="sampleCount" type="number" min="1" max="480" value="8"></label>
         <label class="wide">Mục tiêu dựng<textarea id="goal" rows="2">Tìm hook hấp dẫn, cảnh quan trọng và nội dung đáng giữ lại, giữ mạch kể chuyện.</textarea></label></div>
-        <p class="hint" id="modelInfo"></p><p class="hint" id="coverage"></p>
+        <p class="hint" id="coverage"></p>
         <label class="check"><input id="consent" type="checkbox"> <span id="consentText">Tôi cho phép gửi hình ảnh, âm thanh và lời thoại của các đoạn mẫu tới nhà cung cấp API đã chọn; có thể phát sinh phí.</span></label>
-        <div class="actions"><span id="status-ai" class="inline-status wide-status"></span><button id="review" class="primary">Phân tích & tìm hook</button><button id="fullReview">Chọn toàn bộ đoạn</button><button id="aiPlan">AI lập timeline theo nội dung</button><button id="loadModels" class="subtle">Tải danh sách model</button><a id="keyLink" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Tạo API key ↗</a></div>
+        <div class="actions"><span id="status-ai" class="inline-status wide-status"></span><button id="review" class="primary">Phân tích & tìm hook</button><button id="fullReview">Chọn toàn bộ đoạn</button><button id="aiPlan">AI lập timeline theo nội dung</button></div>
         <div class="seg small" id="hookFilter"><button class="active" data-src="all">Tất cả</button><button data-src="ai">AI</button><button data-src="local">Trên máy</button></div>
         <div id="reviewCards" class="review-list"></div></section>
       <section id="timeline" class="tab-content" hidden><div class="panel-head"><div><h2>Timeline dựng</h2><small id="planTotal"></small></div><div class="actions"><button id="addClip">＋ Thêm đoạn</button><button id="resetPlan">Giữ toàn bộ</button></div></div><p id="planSource" class="hint"></p><div class="table-wrap"><table><thead><tr><th>#</th><th>Bắt đầu (giây)</th><th>Kết thúc (giây)</th><th>Thời lượng</th><th>Thao tác</th></tr></thead><tbody id="clips"></tbody></table></div><small>Chỉnh các mốc thời gian, kéo thứ tự bằng nút lên/xuống. Video gốc không bị sửa.</small><div class="sep"></div><h2>Phụ đề tự động</h2><p class="hint" id="subHint">Xuất SRT theo timeline hiện tại. Nếu đã tạo lời thoại ở tab Lời thoại, phụ đề dùng lại ngay, không cần gửi gì.</p><label>Tạo phụ đề bằng<select id="subUse"><option value="local">Whisper.cpp trên máy (miễn phí)</option><option value="api">API ở tab AI (dùng key bên dưới)</option></select></label><label>API key (chỉ khi dùng API)<input id="subKey" type="password" placeholder="Nhập key" autocomplete="off"></label><label class="check"><input id="subConsent" type="checkbox"> Cho phép gửi âm thanh các đoạn timeline tới nhà cung cấp API đã chọn, có thể tốn phí.</label><button id="subtitle" class="primary">Tạo phụ đề SRT</button></section>
@@ -54,9 +63,9 @@
       <section id="gen" class="tab-content" hidden><div class="panel-head"><div><h2>Prompt video AI (mẫu 6 phần)</h2><small>Viết prompt cho mô hình tạo video (Veo, Sora, Kling, Muse…) từ hook hoặc timeline: nhân vật, bối cảnh, diễn biến theo giây, máy quay, âm thanh, lời thoại, hạn chế. Video dài hơn 10 giây được chia thành nhiều đoạn, mô tả nhân vật chép nguyên văn vào từng đoạn để giữ cùng một người.</small></div></div>
         <div class="ai-settings"><label>Kiểu<select id="pVariant"><option value="normal">Thường</option><option value="pov">Góc nhìn thứ nhất (POV)</option><option value="talking">Nói trước ống kính</option></select></label><label>Lấy ý tưởng từ<select id="pSource"><option value="hook">Hook điểm cao nhất</option><option value="plan">Timeline hiện tại</option><option value="none">Không, tự viết</option></select></label>
         <label>Thời lượng (giây, 2–180)<input id="pDuration" type="number" min="2" max="180" value="10"></label><label>Tỷ lệ<select id="pRatio"><option>9:16</option><option>16:9</option><option>1:1</option></select></label>
-        <label>Ngôn ngữ lời thoại<input id="pLanguage" value="tiếng Việt"></label><label>Model viết prompt (văn bản)<input id="pModel" list="modelList" autocomplete="off" spellcheck="false" placeholder="Để trống = dùng model ở tab AI"></label>
+        <label>Ngôn ngữ lời thoại<input id="pLanguage" value="tiếng Việt"></label><label>Model viết prompt<input id="pModelView" disabled></label>
         <label class="wide">Mục tiêu<textarea id="pGoal" rows="2">Video ngắn cuốn hút, giữ ý tưởng và cảm xúc của đoạn gốc nhưng là nội dung mới.</textarea></label></div>
-        <p class="hint">Nhà cung cấp và API key lấy từ tab "Lời thoại, AI & hook". Lời thoại và mô tả của đoạn đã chọn được gửi cho AI.</p>
+        <p class="hint">Nhà cung cấp, key và model lấy từ ⚙ Cài đặt AI (góc trên phải). Lời thoại và mô tả của đoạn đã chọn được gửi cho AI.</p>
         <label class="check"><input id="pConsent" type="checkbox"> Cho phép gửi lời thoại và mô tả tới nhà cung cấp API đã chọn, có thể tốn phí.</label>
         <div class="actions"><button id="pAi" class="primary">AI viết prompt 6 phần</button><button id="pBuild">Tạo prompt từ nội dung đã sửa</button><span id="status-gen" class="inline-status"></span></div>
         <div class="sep"></div>
@@ -64,7 +73,7 @@
         <div id="pOut" class="prompt-list"></div>
         <div class="sep"></div>
         <h2>Tạo video từ prompt (thử nghiệm)</h2><p class="hint">Gửi từng đoạn tới API tạo video <code>/v1/videos</code> của nhà cung cấp đã chọn (Vilao có), rồi tự nối thành một video. Tên model, độ dài cho phép và giá tùy nhà cung cấp. Mỗi đoạn có thể mất vài phút và tốn phí.</p>
-        <div class="ai-settings"><label>Model tạo video<input id="vModel" list="modelList" autocomplete="off" spellcheck="false" placeholder="VD: sora-2, veo-3… (bấm Tải danh sách model ở tab AI)"></label><label>Giây mỗi đoạn<select id="vSeconds"><option>4</option><option selected>8</option><option>10</option><option>12</option></select></label></div>
+        <div class="ai-settings"><label>Model tạo video<input id="vModelView" disabled></label><label>Giây mỗi đoạn<select id="vSeconds"><option>4</option><option selected>8</option><option>10</option><option>12</option></select></label></div>
         <label class="check"><input id="vConsent" type="checkbox"> Tôi đồng ý gửi prompt để tạo video, có thể tốn phí cho mỗi đoạn.</label>
         <div class="actions"><button id="vRun" class="primary">Tạo video & nối các đoạn</button><span id="status-gen2" class="inline-status"></span></div></section>
       <section id="exports" class="tab-content" hidden><div class="panel-head"><h2>Video và phụ đề đã xuất</h2><button id="joinSel" disabled>Nối các video đã chọn</button></div><div id="outputs"></div></section>
