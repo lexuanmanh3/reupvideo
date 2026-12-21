@@ -14,6 +14,7 @@ import engine as e
 import hooks as hk
 import speech
 import reframe
+import prompts as pr
 
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("STUDIO_WORKSPACE", "/work")).resolve()
@@ -358,6 +359,63 @@ def action(pid, name, body):
                 d["subtitles"]={"filename":filename,"count":count}
                 save(d)
             begin(pid,"Đang tạo phụ đề",task)
+        elif name=="promptai":
+            key,provider=remote_settings(body)
+            model=model_name(body)
+            variant,ratio=body.get("variant","normal"),body.get("ratio","9:16")
+            duration=e.number(body.get("duration",10),2,180)
+            if variant not in pr.VARIANTS or ratio not in e.RATIOS:
+                raise ValueError("Kiểu hoặc tỷ lệ không hợp lệ.")
+            context=pr.context_for(d,body.get("source","hook"))
+            goal=textval(body.get("goal",""),600)
+            language=textval(body.get("language","tiếng Việt"),40)
+            def task(progress):
+                progress(.2,"AI đang viết prompt 6 phần")
+                fields=pr.ai_fill(provider,key,model,context or "(không có dữ liệu, tự sáng tác theo mục tiêu)",variant,duration,ratio,goal,language)
+                video(d)
+                d["video_prompt"]={"fields":fields,"variant":variant,"ratio":ratio,"duration":duration,
+                                   "segments":pr.build(fields,variant,duration,ratio)}
+                save(d)
+            begin(pid,"AI viết prompt video",task)
+        elif name=="promptsave":
+            variant,ratio=body.get("variant","normal"),body.get("ratio","9:16")
+            duration=e.number(body.get("duration",10),2,180)
+            fields=pr.clean(body.get("fields") if isinstance(body.get("fields"),dict) else {})
+            d["video_prompt"]={"fields":fields,"variant":variant,"ratio":ratio,"duration":duration,
+                               "segments":pr.build(fields,variant,duration,ratio)}
+            save(d)
+        elif name=="generate":
+            key,provider=remote_settings(body)
+            model=model_name({"model":body.get("video_model")})
+            vp=d.get("video_prompt")
+            if not vp or not vp.get("segments"):
+                raise ValueError("Hãy tạo prompt trước.")
+            seconds=int(e.number(body.get("seconds",8),2,20))
+            stem="aivideo-"+uuid.uuid4().hex[:8]
+            def task(progress):
+                folder=project_dir(pid)
+                files=pr.generate(vp["segments"],provider,key,model,seconds,vp["ratio"],folder,stem,
+                                  lambda f,m:progress(f*.85,m))
+                filename=stem+".mp4"
+                result=pr.stitch(files,vp["ratio"],folder/filename,lambda f,m:progress(.85+f*.15,m))
+                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":vp["ratio"],"label":f"Video AI · {len(files)} đoạn · {model}",
+                                       "hook":vp["fields"].get("scene","")[:200],"segments":[f.name for f in files]})
+                save(d)
+            begin(pid,"Đang tạo video AI",task)
+        elif name=="stitch":
+            names=body.get("names")
+            allowed={x["filename"] for x in d["exports"]}
+            if not isinstance(names,list) or not 2<=len(names)<=50 or any(n not in allowed for n in names):
+                raise ValueError("Chọn từ 2 video đã xuất trở lên để nối.")
+            ratio=body.get("ratio") or next(x["ratio"] for x in d["exports"] if x["filename"]==names[0])
+            if ratio not in e.RATIOS:
+                raise ValueError("Tỷ lệ không hợp lệ.")
+            filename="joined-"+uuid.uuid4().hex[:10]+".mp4"
+            def task(progress):
+                result=pr.stitch([project_dir(pid)/n for n in names],ratio,project_dir(pid)/filename,progress)
+                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":ratio,"label":f"Video nối · {len(names)} phần"})
+                save(d)
+            begin(pid,"Đang nối video",task)
         else:
             raise ValueError("Tác vụ không hợp lệ.")
         return d
@@ -485,12 +543,21 @@ class Handler(BaseHTTPRequestHandler):
                     segs=d.get("transcript") or []
                     vtt="WEBVTT\n\n"+"".join(f"{e.srt_time(s['start']).replace(',','.')} --> {e.srt_time(s['end']).replace(',','.')}\n{s['text']}\n\n" for s in segs)
                     self.send_bytes(vtt.encode("utf-8"),"text/vtt; charset=utf-8")
+                elif kind=="outframe":
+                    filename=q.get("name",[""])[0]
+                    x=next((x for x in d["exports"] if x["filename"]==filename),None)
+                    if not x:
+                        raise ValueError("Tệp xuất không hợp lệ.")
+                    at=e.number(q.get("t",[0])[0],0,max(0,x["info"]["duration"]-.05))
+                    with THUMB_LOCK:
+                        self.send_bytes(pr.frame(safe_file(project_dir(pid)/filename),at),"image/jpeg")
                 elif kind=="output":
                     filename=q.get("name",[""])[0]
                     allowed=[x["filename"] for x in d["exports"]]
                     if d["subtitles"]: allowed.append(d["subtitles"]["filename"])
                     if d.get("transcript_file"): allowed.append(d["transcript_file"])
                     allowed+=[x["srt"] for x in d["exports"] if x.get("srt")]
+                    allowed+=[s for x in d["exports"] for s in x.get("segments",[])]
                     if filename not in allowed:
                         raise ValueError("Tệp xuất không hợp lệ.")
                     self.send_file(project_dir(pid)/filename,"video/mp4" if filename.endswith(".mp4") else "application/x-subrip",q.get("download")==["1"])

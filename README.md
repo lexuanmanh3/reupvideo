@@ -19,6 +19,7 @@ Video đặt trong `~/Downloads/VideoAgent-Mac-M1/workspace` (nếu không có, 
 - Phân tích AI qua OpenRouter hoặc Vilao (API kiểu OpenAI): gửi video hoặc khung hình kèm lời thoại.
 - Xuất MP4 720p, VideoToolbox trên Mac, tự bám mặt người (MediaPipe/OpenCV), đốt phụ đề.
 - Tạo hàng loạt Shorts từ video dài.
+- Prompt video AI 6 phần (theo [muse-video-prompt-skill](https://github.com/masonmosen/muse-video-prompt-skill), MIT), tạo video qua `/v1/videos` (thử nghiệm), nối video, xem khung hình kiểm tra.
 
 ## Cấu trúc
 
@@ -29,6 +30,7 @@ studio/
   speech.py    Whisper.cpp và phiên âm qua API
   hooks.py     Đo âm lượng, chấm điểm hook trên máy
   reframe.py   Bám mặt người khi cắt khung dọc/vuông
+  prompts.py   Prompt video AI 6 phần, tạo video qua API, nối video
   index.html, app.js, style.css   Giao diện
 ```
 

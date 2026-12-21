@@ -115,3 +115,15 @@ HAI CÁCH CHẠY
   SRT riêng từng Short nằm ở tab Kết quả.
 
 Bản cũ 1.0 của thư mục studio được giữ trong studio-ban-1.0.
+
+6. PROMPT VIDEO AI (theo muse-video-prompt-skill, MIT)
+- Tab "Prompt video AI": AI viết prompt 6 phần (cảnh, nhân vật, bối cảnh,
+  diễn biến theo giây, máy quay, âm thanh/lời thoại, hạn chế) từ hook hoặc
+  timeline. Có kiểu POV và nói trước ống kính. Video dài hơn 10 giây được chia
+  đoạn, mô tả nhân vật chép nguyên văn vào mọi đoạn để giữ cùng một người.
+- Sửa trực tiếp các ô rồi bấm "Tạo prompt", sao chép sang công cụ tạo video.
+- Thử nghiệm: "Tạo video & nối các đoạn" gọi API /v1/videos của nhà cung cấp
+  (Vilao), tải từng đoạn về rồi nối. Cần model video và số dư; chưa kiểm chứng
+  với API thật.
+- Tab Kết quả: "Xem khung hình" tách 6 khung để kiểm tra nhanh; tick nhiều video
+  rồi "Nối các video đã chọn".
