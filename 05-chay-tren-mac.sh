@@ -51,6 +51,8 @@ if ! ls "$MODELS"/ggml-*.bin >/dev/null 2>&1; then
   download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$WHISPER_MODEL.bin" "$MODELS/ggml-$WHISPER_MODEL.bin" \
     || echo "Chưa tải được model Whisper; phụ đề trên máy sẽ tắt. Chạy lại script khi có mạng."
 fi
+download "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin" "$MODELS/ggml-silero-v5.1.2.bin" \
+  || echo "Chưa tải được model VAD; Whisper vẫn chạy nhưng dễ bịa chữ ở đoạn nhạc/im lặng."
 download "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite" \
   "$MODELS/blaze_face_short_range.tflite" || echo "Chưa tải được model MediaPipe; sẽ dùng OpenCV."
 

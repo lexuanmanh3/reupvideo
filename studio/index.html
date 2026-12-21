@@ -38,8 +38,8 @@
       <section id="ai" class="tab-content" hidden>
         <div class="panel-head"><div><h2>Lời thoại & hook</h2><small>Nghe lời thoại bằng Whisper, kết hợp hình ảnh và âm lượng để tìm hook. Chạy trên máy, miễn phí.</small></div></div>
         <div class="ai-settings"><label>Ngôn ngữ lời thoại<select id="language"><option value="auto">Tự nhận diện</option><option value="vi">Tiếng Việt</option><option value="en">English</option><option value="zh">中文</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="th">ไทย</option></select></label><label>Cách phiên âm<select id="transcribeUse"><option value="local">Whisper.cpp trên máy (miễn phí)</option><option value="api">Qua API đã chọn bên dưới (tốn phí)</option></select></label></div>
-        <p class="hint" id="speechStatus"></p>
-        <div class="actions"><button id="transcribe" class="primary">Tạo lời thoại</button><button id="findHooks">Tìm hook trên máy (lời thoại + hình + âm lượng)</button><a id="transcriptLink" hidden>Tải file SRT (tuỳ chọn)</a></div>
+        <p class="hint" id="speechStatus"></p><p class="hint warn" id="speechNote" hidden></p>
+        <div class="actions"><button id="transcribe" class="primary">Tạo lời thoại</button><button id="cleanTranscript" class="subtle" hidden>Lọc câu bịa / lặp</button><button id="findHooks">Tìm hook trên máy (lời thoại + hình + âm lượng)</button><a id="transcriptLink" hidden>Tải file SRT (tuỳ chọn)</a></div>
         <div id="transcriptBox" class="transcript" hidden><div class="transcript-head"><input id="transcriptSearch" type="search" placeholder="Tìm trong lời thoại..." autocomplete="off"><label class="check inline"><input id="showCaptions" type="checkbox" checked> Hiện phụ đề trên video</label></div><div id="transcriptList" class="transcript-list"></div></div>
         <div class="sep"></div>
         <div class="panel-head"><div><h2>Phân tích nội dung bằng AI</h2><small>Gửi đoạn mẫu kèm lời thoại cho model để chấm hook chính xác hơn.</small></div></div>

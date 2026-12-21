@@ -258,16 +258,48 @@ def action(pid, name, body):
             if not d["info"]["audio"]:
                 raise ValueError("Video không có âm thanh.")
             filename="transcript-"+uuid.uuid4().hex[:12]+".srt"
+            partial=d.get("transcript_partial") or {}
+            resume=partial if use=="local" and partial.get("language")==language and partial.get("signature")==d["signature"] else {}
             def task(progress):
-                ranges=[(0,d["info"]["duration"])]
-                segs=(speech.local(p,d["info"],ranges,language,progress) if use=="local"
+                start=float(resume.get("until",0))
+                before=list(resume.get("segments",[]))
+                ranges=[(start,d["info"]["duration"])]
+                def checkpoint(segs,until):
+                    video(d)
+                    d["transcript_partial"]={"segments":before+segs,"until":until,"language":language,"signature":d["signature"]}
+                    save(d)
+                note=""
+                if use=="local" and not start:
+                    progress(0,"Đang nhận diện ngôn ngữ")
+                    found=speech.detect_language(p,d["info"],*speech.whisper_setup())
+                    names={"vi":"tiếng Việt","en":"tiếng Anh","zh":"tiếng Trung","ja":"tiếng Nhật","ko":"tiếng Hàn","th":"tiếng Thái"}
+                    if found and language!="auto" and found!=language:
+                        note=f"Cảnh báo: video có vẻ nói {names.get(found,found)}, nhưng bạn chọn {names.get(language,language)}. Nếu lời thoại sai, chọn lại ngôn ngữ hoặc Tự nhận diện."
+                    elif found:
+                        note=f"Ngôn ngữ nhận diện: {names.get(found,found)}."
+                if start:
+                    progress(start/d["info"]["duration"],f"Tiếp tục lời thoại từ {e.clock(start)}")
+                segs=(before+speech.local(p,d["info"],ranges,language,
+                        lambda f,m:progress((start+f*(d["info"]["duration"]-start))/d["info"]["duration"],m),checkpoint) if use=="local"
                       else speech.remote(p,d["info"],ranges,provider,key,progress=progress))
+                d.pop("transcript_partial",None)
+                segs,_=speech.clean(segs)
+                d["transcript_note"]=note
                 (project_dir(pid)/filename).write_text(speech.srt(segs),encoding="utf-8")
                 video(d)
                 d.update(transcript=segs,transcript_file=filename,transcript_lang=language if language!="auto" else "vi",
                          transcript_engine=("Whisper.cpp · "+speech.capabilities()["whisper_model"]) if use=="local" else e.PROVIDERS[provider]["name"]+" API")
                 save(d)
             begin(pid,"Đang tạo lời thoại",task)
+        elif name=="cleantranscript":
+            if not d.get("transcript"):
+                raise ValueError("Chưa có lời thoại để lọc.")
+            segs,removed=speech.clean(d["transcript"])
+            d["transcript"]=segs
+            if d.get("transcript_file"):
+                (project_dir(pid)/d["transcript_file"]).write_text(speech.srt(segs),encoding="utf-8")
+            d["transcript_note"]=f"Đã lọc {removed} câu bịa hoặc lặp lại. Còn {len(segs)} câu."
+            save(d)
         elif name=="hooks":
             def task(progress):
                 cache=side_file(pid,"loudness.json")
