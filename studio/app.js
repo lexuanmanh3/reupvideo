@@ -1,16 +1,19 @@
 "use strict";
+const STUDIO_VERSION=3;
 const $ = id=>document.getElementById(id);
 let caps={}, providers={}, hookFilter="all", modelMeta={}, token="", current=null, clips=[], kind="long", scenePage=0, busy=false, uploadBusy=false, jobSeen=false, selectedTab="scenes", sessionProjects=[];
 const sec=n=>{let s=Math.max(0,Math.floor(n));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,"0")).join(":")};
 const size=n=>n>=1024**3?(n/1024**3).toFixed(2)+" GB":(n/1024**2).toFixed(1)+" MB";
 const element=(tag,txt,cls)=>{const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el};
 const btn=(txt,fn,cls)=>{let x=element("button",txt,cls);x.onclick=fn;return x};
-function notice(txt,ok=false){$("notice").textContent=txt;$("notice").classList.toggle("good",ok);$("notice").hidden=!txt}
+let noticeTimer=0;
+function inline(txt,kind){for(const el of document.querySelectorAll("#"+selectedTab+" .inline-status")){el.textContent=txt;el.className="inline-status"+(kind?" "+kind:"")+(el.classList.contains("wide-status")?" wide-status":"")}}
+function notice(txt,ok=false,sticky=false){const n=$("notice");n.textContent=txt;n.classList.toggle("good",ok);n.hidden=!txt;clearTimeout(noticeTimer);if(txt)inline(txt,ok?"ok":"bad");if(txt&&ok&&!sticky)noticeTimer=setTimeout(()=>{n.hidden=true},6000)}
 function err(e){notice(e.message||String(e));}
 function base(){return "/api/project/"+current.id}
 async function api(url,body){let opt=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Studio-Token":token},body:JSON.stringify(body)};let r=await fetch(url,opt);let data=await r.json();if(!r.ok||data.error)throw Error(data.error||"Yêu cầu thất bại.");return data}
 async function refresh(loadFirst=false){
- const s=await api("/api/session");token=s.token;sessionProjects=s.projects;caps=s.caps||{};providers=s.providers||{};speechDefaults();
+ const s=await api("/api/session");token=s.token;sessionProjects=s.projects;caps=s.caps||{};providers=s.providers||{};speechDefaults();if((caps.version||0)<STUDIO_VERSION)notice("Studio đang chạy phần server cũ nên các nút mới chưa hoạt động. Vào Terminal bấm Ctrl+C rồi chạy lại: bash 05-chay-tren-mac.sh",false,true);
  $("connection").textContent="Đã kết nối · Localhost";
  $("files").replaceChildren(new Option("Chọn video",""));for(const f of s.files)$("files").append(new Option(f.name+" · "+size(f.bytes),f.name));
  renderProjects();setJob(s.job);
@@ -66,8 +69,8 @@ function renderOutputs(){let out=$("outputs");out.replaceChildren();if(!current.
 function coverage(){if(!current)return;let total=Math.ceil(current.info.duration/30),n=Math.min(total,Math.max(1,Math.floor(Number($("sampleCount").value)||1)));if($("sampling").value==="hooks"){let h=(current.hooks||[]).length;n=Math.min(n,h);$("coverage").textContent=h?n+" đoạn 30 giây quanh các hook tốt nhất · "+n+" yêu cầu API.":"Chưa có hook trên máy. Bấm Tìm hook trước.";return}$("coverage").textContent=n+" / "+total+" đoạn · tối đa "+(n*30/60).toFixed(1)+" phút được gửi · "+n+" yêu cầu API. "+(n<total?"Lấy mẫu trải đều, không phân tích mọi cảnh.":"Quét tất cả các đoạn 30 giây, cần nhiều thời gian và có thể tốn phí.")}
 async function savePlan(){if(!clips.length||clips.some(c=>!Number.isFinite(c.start)||!Number.isFinite(c.end)||c.start<0||c.end>current.info.duration||c.end-c.start<.1))throw Error("Kiểm tra mốc thời gian: mỗi đoạn ít nhất 0,1 giây, trong thời lượng nguồn.");current=await api(base()+"/plan",{clips,ratio:$("ratio").value,fit:$("fit").value});clips=current.plan.map(c=>({...c}));renderClips()}
 function buttons(){for(let id of ["new","choose","register","refresh","render","scan","suggest","savePlan","review","subtitle","fullReview","aiPlan","addClip","resetPlan","transcribe","findHooks","loadModels","batchRun","pAi","pBuild","vRun"])$(id).disabled=busy||uploadBusy}
-function setJob(j){busy=j.running;$("progress").hidden=!busy&&!uploadBusy;$("jobText").textContent=j.message||"Đang xử lý";$("jobPct").textContent=Math.round(j.progress*100)+"%";$("jobBar").value=j.progress;buttons()}
-async function task(name,body){notice("");let url=base()+"/"+name;await api(url,body);jobSeen=true;setJob(await api("/api/status"))}
+function setJob(j){busy=j.running;if(busy)inline((j.message||"Đang xử lý")+" · "+Math.round(j.progress*100)+"%","run");$("progress").hidden=!busy&&!uploadBusy;$("jobText").textContent=j.message||"Đang xử lý";$("jobPct").textContent=Math.round(j.progress*100)+"%";$("jobBar").value=j.progress;buttons()}
+async function task(name,body){notice("");inline("Đang gửi yêu cầu…","run");let url=base()+"/"+name;await api(url,body);jobSeen=true;setJob(await api("/api/status"))}
 async function poll(){if(!token)return;try{let j=await api("/api/status");setJob(j);if(j.running)jobSeen=true;else if(jobSeen&&!uploadBusy){jobSeen=false;if(j.error)notice(j.error);else notice(j.message,true);if(current&&j.project===current.id){await openProject(current.id);if(j.message==="Hoàn thành"&&["render","subtitle","batch"].includes(lastTask))setTab("exports");else if(j.message==="Hoàn thành"&&lastTask==="aiplan")setTab("timeline");else if(j.message==="Hoàn thành"&&["transcript","hooks","review"].includes(lastTask))setTab("ai");else if(j.message==="Hoàn thành"&&lastTask==="promptai")setTab("gen")}}}catch(e){$("connection").textContent="Mất kết nối";}}
 let lastTask="";
 function perform(fn){return ()=>Promise.resolve().then(fn).catch(err)}
@@ -99,4 +102,5 @@ $("provider").onchange=setProvider;$("key").oninput=storeKey;$("rememberKey").on
 document.querySelectorAll("#hookFilter [data-src]").forEach(b=>b.onclick=()=>{hookFilter=b.dataset.src;document.querySelectorAll("#hookFilter [data-src]").forEach(x=>x.classList.toggle("active",x===b));renderReviews()});
 setProvider();
 $("player").onerror=()=>{$("previewHelp").textContent="Trình duyệt không phát được codec nguồn. Có thể quét cảnh và xuất MP4 H.264 để xem."};
+$("notice").onclick=()=>{$("notice").hidden=true};
 refresh(true).catch(err);setInterval(poll,1500);

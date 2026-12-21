@@ -27,7 +27,7 @@ JOB = {"running": False, "progress": 0, "message": "", "project": None, "error":
 MAX_UPLOAD = 20 * 1024**3
 ID = re.compile(r"[a-f0-9]{32}\Z")
 CAPS = speech.capabilities() | {"face": reframe.available(), "encoder": "VideoToolbox" if e.hw_encoder() else "CPU",
-                                 "burn": e.burn_backend()}
+                                 "burn": e.burn_backend(), "version": 3}
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 
 
