@@ -23,3 +23,17 @@ Môi trường: Linux x86_64 workspace, Python 3.12, FFmpeg có sẵn.
 - CHƯA chạy Docker Desktop/ARM64 trên máy Mac thực tế, chưa gọi API thật,
   chưa render phim 1 giờ với độ phân giải bình thường. Cần thử trên máy
   người dùng. Backend kiểm thử Linux thành công không đảm bảo mọi máy.
+
+KIỂM THỬ BẢN 1.1 (Linux x86_64, FFmpeg 6.1, Python 3.13)
+- PASS Whisper.cpp (build từ mã nguồn, model base): tạo lời thoại tiếng Việt,
+  SRT theo timeline, dùng lại lời thoại cho phụ đề.
+- PASS tìm hook trên máy: chọn đúng đoạn có câu hỏi "Tại sao..." trong video thử.
+- PASS phân tích AI qua API giả lập kiểu Vilao: tải danh sách model, từ chối
+  video thì tự chuyển sang 8 khung hình, gửi kèm lời thoại, AI lập timeline.
+- PASS bám mặt (MediaPipe + OpenCV) với ảnh mặt người di chuyển và nhảy vị trí
+  sau chuyển cảnh: mặt luôn ở giữa khung 9:16.
+- PASS đốt phụ đề bằng libass và bằng Pillow (cách dùng trên Mac vì FFmpeg
+  của Homebrew không có libass).
+- PASS tạo Shorts hàng loạt, xuất kèm SRT riêng.
+- CHƯA thử: VideoToolbox, Whisper Metal và script 05 trên Mac thật; gọi
+  OpenRouter/Vilao thật; giao diện trong trình duyệt thật.

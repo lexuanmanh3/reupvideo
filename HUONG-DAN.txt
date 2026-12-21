@@ -71,3 +71,47 @@ XỬ LÝ SỰ CỐ
   H.264 MP4 trước; quét cảnh vẫn có thể chạy nếu FFmpeg đọc được.
 - API lỗi 401/402/429: kiểm tra key, số dư, giới hạn. Không gửi key qua chat.
 - Nếu muốn chạy lại Studio: Ctrl+C, sau đó chạy bash 04-mo-studio.sh.
+
+============================================
+BẢN 1.1 — TÍNH NĂNG MỚI
+============================================
+HAI CÁCH CHẠY
+- Docker (như cũ): bash 04-mo-studio.sh. Xuất video bằng CPU. Docker không có
+  Whisper.cpp, OpenCV nên phải tạo lời thoại qua API, không bám mặt được.
+- Trực tiếp trên Mac (khuyên dùng): bash 05-chay-tren-mac.sh
+  Lần đầu cài ffmpeg, whisper-cpp, python@3.12 bằng Homebrew (cần có Homebrew,
+  https://brew.sh) và tải model Whisper large-v3-turbo-q5_0 (~550 MB) vào
+  thư mục models. Đổi model: WHISPER_MODEL=small bash 05-chay-tren-mac.sh
+  Dùng chung workspace với bộ Docker. Không chạy cả hai bản cùng lúc.
+
+1. PHỤ ĐỀ MIỄN PHÍ BẰNG WHISPER.CPP
+- Tab "Lời thoại, AI & hook" > Tạo lời thoại: Whisper nghe cả video trên máy
+  (GPU Metal), không gửi âm thanh đi đâu. Tải được file SRT lời thoại.
+- Tab Timeline > Tạo phụ đề SRT: dùng lại lời thoại đã có, ra ngay.
+- Có thể đốt phụ đề vào MP4 (ô "Đốt phụ đề" cạnh nút xuất).
+
+2. VIDEOTOOLBOX
+- Bản chạy trên Mac tự dùng h264_videotoolbox (bộ mã hóa phần cứng M1) để xuất,
+  nhanh hơn nhiều so với CPU. Nếu lỗi sẽ tự chuyển về CPU. Kết quả ghi rõ
+  bộ mã hóa đã dùng. Ép dùng CPU: STUDIO_ENCODER=cpu.
+
+3. TỰ BÁM MẶT NGƯỜI KHI DỰNG SHORTS
+- Khung hình > "Tự bám mặt người": dò mặt bằng MediaPipe (nếu cài được) và
+  OpenCV, máy quay ảo di chuyển mượt theo người nói, nhảy theo chuyển cảnh.
+  Hợp với video người nói. Nhiều người trong khung: ưu tiên mặt lớn nhất.
+
+4. TÌM HOOK BẰNG LỜI THOẠI + HÌNH ẢNH
+- "Tìm hook trên máy": miễn phí, chấm điểm theo câu hỏi, từ khóa gây tò mò,
+  tốc độ nói, âm lượng và chuyển cảnh.
+- Phân tích AI: chọn OpenRouter hoặc Vilao, bấm "Tải danh sách model" để lấy
+  đúng tên model. Lời thoại có mốc thời gian được gửi kèm cho AI. Model không
+  nhận video sẽ được gửi 8 khung hình. Hook được căn theo đầu/cuối câu.
+- "Ưu tiên các hook tìm được trên máy": chỉ gửi đoạn quanh hook tốt nhất cho AI,
+  tiết kiệm phí.
+
+5. TẠO HÀNG LOẠT SHORTS
+- Tab "Shorts hàng loạt": chọn số lượng, độ dài, tỷ lệ, bám mặt, đốt phụ đề.
+  Mỗi Short mở bằng một hook, kết thúc ở cuối câu, không trùng nhau. Kết quả và
+  SRT riêng từng Short nằm ở tab Kết quả.
+
+Bản cũ 1.0 của thư mục studio được giữ trong studio-ban-1.0.

@@ -11,6 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote, unquote
 import engine as e
+import hooks as hk
+import speech
+import reframe
 
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("STUDIO_WORKSPACE", "/work")).resolve()
@@ -22,6 +25,8 @@ THUMB_LOCK = threading.BoundedSemaphore(2)
 JOB = {"running": False, "progress": 0, "message": "", "project": None, "error": ""}
 MAX_UPLOAD = 20 * 1024**3
 ID = re.compile(r"[a-f0-9]{32}\Z")
+CAPS = speech.capabilities() | {"face": reframe.available(), "encoder": "VideoToolbox" if e.hw_encoder() else "CPU",
+                                 "burn": e.burn_backend()}
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 
 
@@ -139,13 +144,42 @@ def textval(x, limit):
     return x[:limit]
 
 
-def remote_settings(body):
-    if body.get("consent") is not True:
-        raise ValueError("Cần xác nhận cho phép gửi dữ liệu lên OpenRouter.")
+def api_key(body):
     key = textval(body.get("key"), 512).strip()
     if len(key)<10 or any(ord(c)<33 or ord(c)>126 for c in key):
         raise ValueError("API key không hợp lệ.")
     return key
+
+
+def remote_settings(body):
+    provider=e.provider_of(body.get("provider","openrouter"))
+    if body.get("consent") is not True:
+        raise ValueError(f"Cần xác nhận cho phép gửi dữ liệu lên {e.PROVIDERS[provider]['name']}.")
+    return api_key(body), provider
+
+
+def model_name(body):
+    model=textval(body.get("model") or e.DEFAULT_MODEL,150).strip()
+    if not e.MODEL_RE.fullmatch(model):
+        raise ValueError("Tên model không hợp lệ.")
+    return model
+
+
+def burn_text(d, body, clips):
+    """SRT text to burn into the video, from the saved transcript, when the user asked for it."""
+    if body.get("burn") is not True:
+        return None
+    if not CAPS["burn"]:
+        raise ValueError("FFmpeg trên máy này không có bộ lọc phụ đề (libass).")
+    if not d.get("transcript"):
+        raise ValueError("Cần tạo lời thoại trước khi đốt phụ đề vào video.")
+    text,n=speech.for_timeline(d["transcript"],clips)
+    return text if n else None
+
+
+def side_file(pid, name):
+    """Small per-project JSON cache kept out of project.json (loudness curve)."""
+    return project_dir(pid)/name
 
 
 def action(pid, name, body):
@@ -156,16 +190,18 @@ def action(pid, name, body):
         if name=="plan":
             d["plan"]=e.normalize_plan(body.get("clips"),d["info"]["duration"])
             ratio,fit=body.get("ratio"),body.get("fit")
-            if ratio not in e.RATIOS or fit not in ("pad","crop"):
+            if ratio not in e.RATIOS or fit not in e.FITS:
                 raise ValueError("Khung hình không hợp lệ.")
             d.update(ratio=ratio,fit=fit,plan_source="manual")
             save(d)
         elif name=="suggest":
             kind=body.get("kind")
-            if not d["scenes"] and not d["reviews"]:
-                raise ValueError("Hãy quét cảnh hoặc phân tích AI trước.")
-            d["plan"]=e.suggest(d["info"]["duration"],d["scenes"],d["reviews"],body.get("target"),kind)
-            d["plan_source"]="ai" if d["reviews"] else "heuristic"
+            local=d.get("hooks") or []
+            if not d["scenes"] and not d["reviews"] and not local:
+                raise ValueError("Hãy quét cảnh, tìm hook hoặc phân tích AI trước.")
+            ranked=d["reviews"] or (local if kind=="short" else [])
+            d["plan"]=e.suggest(d["info"]["duration"],d["scenes"],ranked,body.get("target"),kind)
+            d["plan_source"]="ai" if d["reviews"] else "hooks" if ranked else "heuristic"
             d["ratio"]="9:16" if kind=="short" else "16:9"
             save(d)
         elif name=="scan":
@@ -176,52 +212,149 @@ def action(pid, name, body):
                 save(d)
             begin(pid,"Đang quét cảnh",task)
         elif name=="review":
-            key=remote_settings(body)
+            key,provider=remote_settings(body)
             count=int(e.number(body.get("count",8),1,480))
-            model=textval(body.get("model",e.DEFAULT_MODEL),150).strip()
-            if not re.fullmatch(r"[a-zA-Z0-9_.:/~-]+", model):
-                raise ValueError("Tên model không hợp lệ.")
+            model=model_name(body)
             goal=textval(body.get("goal","Tìm hook và nội dung đáng giữ lại"),800)
+            media=body.get("media","auto")
+            if media not in ("auto","video","frames"):
+                raise ValueError("Chế độ gửi không hợp lệ.")
+            sampling=body.get("sampling","uniform")
+            duration=d["info"]["duration"]
+            if sampling=="hooks":
+                if not d.get("hooks"):
+                    raise ValueError("Hãy bấm Tìm hook trên máy trước khi chọn chế độ ưu tiên hook.")
+                windows=hk.windows_from_hooks(d["hooks"],duration,count)
+            elif sampling=="uniform":
+                windows=e.sample_windows(duration,count)
+            else:
+                raise ValueError("Cách chọn đoạn không hợp lệ.")
+            transcript=d.get("transcript")
             def task(progress):
                 def checkpoint(reviews):
                     video(d)
                     d.update(reviews=reviews,review_count=len(reviews),review_state="partial")
                     save(d)
-                d["reviews"]=e.ai_review(p,d["info"]["duration"],count,key,model,goal,progress,checkpoint)
+                d["reviews"]=e.ai_review(p,windows,key,model,goal,provider,media,transcript,progress,checkpoint)
                 d["review_count"]=len(d["reviews"])
                 d["review_state"]="complete"
                 video(d)
                 save(d)
             begin(pid,"Đang phân tích bằng AI",task)
+        elif name=="transcript":
+            language=body.get("language","auto")
+            if language not in speech.LANGUAGES:
+                raise ValueError("Ngôn ngữ không hợp lệ.")
+            use=body.get("use","local")
+            if use=="local":
+                if not speech.whisper_setup():
+                    raise ValueError("Máy này chưa có Whisper.cpp. Dùng bản chạy trực tiếp trên Mac hoặc chọn phiên âm qua API.")
+                key=provider=None
+            elif use=="api":
+                key,provider=remote_settings(body)
+            else:
+                raise ValueError("Cách phiên âm không hợp lệ.")
+            if not d["info"]["audio"]:
+                raise ValueError("Video không có âm thanh.")
+            filename="transcript-"+uuid.uuid4().hex[:12]+".srt"
+            def task(progress):
+                ranges=[(0,d["info"]["duration"])]
+                segs=(speech.local(p,d["info"],ranges,language,progress) if use=="local"
+                      else speech.remote(p,d["info"],ranges,provider,key,progress=progress))
+                (project_dir(pid)/filename).write_text(speech.srt(segs),encoding="utf-8")
+                video(d)
+                d.update(transcript=segs,transcript_file=filename,transcript_lang=language if language!="auto" else "vi",
+                         transcript_engine=("Whisper.cpp · "+speech.capabilities()["whisper_model"]) if use=="local" else e.PROVIDERS[provider]["name"]+" API")
+                save(d)
+            begin(pid,"Đang tạo lời thoại",task)
+        elif name=="hooks":
+            def task(progress):
+                cache=side_file(pid,"loudness.json")
+                levels=None
+                if cache.is_file():
+                    try:
+                        c=json.loads(cache.read_text())
+                        if c.get("signature")==d["signature"]: levels=c["levels"]
+                    except (ValueError,KeyError): levels=None
+                if levels is None:
+                    levels=hk.loudness(p,d["info"],lambda f,m:progress(f*.9,m))
+                    cache.write_text(json.dumps({"signature":d["signature"],"levels":levels}))
+                progress(.95,"Đang chấm điểm hook")
+                video(d)
+                d["hooks"]=hk.find(d["info"],d["scenes"],d.get("transcript"),levels)
+                save(d)
+            begin(pid,"Đang tìm hook trên máy",task)
         elif name=="aiplan":
-            key=remote_settings(body)
+            key,provider=remote_settings(body)
             kind=body.get("kind")
             target=e.number(body.get("target"),1,e.MAX_DURATION)
-            model=textval(body.get("model",e.DEFAULT_MODEL),150).strip()
-            if not re.fullmatch(r"[a-zA-Z0-9_.:/~-]+",model):
-                raise ValueError("Tên model không hợp lệ.")
+            model=model_name(body)
             goal=textval(body.get("goal","Dựng theo mạch nội dung"),800)
             if not d["reviews"]:
                 raise ValueError("Hãy phân tích video bằng AI trước.")
             def task(progress):
                 progress(.15,"Đang lập timeline theo nội dung")
-                clips,note=e.ai_plan(d["info"]["duration"],d["reviews"],target,kind,key,model,goal)
+                clips,note=e.ai_plan(d["info"]["duration"],d["reviews"],target,kind,key,model,goal,provider)
                 video(d)
                 d.update(plan=clips,plan_source="ai_story",plan_note=note,ratio="9:16" if kind=="short" else "16:9")
                 save(d)
             begin(pid,"AI xây dựng timeline",task)
         elif name=="render":
             filename="edit-"+uuid.uuid4().hex[:12]+".mp4"
+            subs=burn_text(d,body,d["plan"])
             def task(progress):
-                result=e.render(p,d["info"],d["plan"],d["ratio"],d["fit"],project_dir(pid)/filename,progress)
-                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":d["ratio"]})
+                result=e.render(p,d["info"],d["plan"],d["ratio"],d["fit"],project_dir(pid)/filename,progress,d["scenes"],subs)
+                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":d["ratio"],"fit":d["fit"],"burned":bool(subs)})
                 save(d)
             begin(pid,"Đang xuất video",task)
+        elif name=="batch":
+            ratio,fit=body.get("ratio","9:16"),body.get("fit","crop")
+            if ratio not in e.RATIOS or fit not in e.FITS:
+                raise ValueError("Khung hình không hợp lệ.")
+            if fit=="face" and not CAPS["face"]:
+                raise ValueError("Máy này chưa có OpenCV/MediaPipe để bám mặt.")
+            candidates=[{**r,"source":r.get("source","ai")} for r in d["reviews"]]+(d.get("hooks") or [])
+            if not candidates:
+                raise ValueError("Hãy bấm Tìm hook trên máy hoặc Phân tích AI trước.")
+            shorts=e.plan_shorts(d["info"],candidates,d.get("transcript"),body.get("count",5),body.get("length",45))
+            if not shorts:
+                raise ValueError("Không tìm được đoạn phù hợp. Giảm độ dài hoặc số lượng Shorts.")
+            burn=[burn_text(d,body,s["clips"]) for s in shorts]
+            batch=uuid.uuid4().hex[:8]
+            def task(progress):
+                for i,sh in enumerate(shorts):
+                    filename=f"short-{batch}-{i+1:02d}.mp4"
+                    scaled=lambda f,m,i=i:progress((i+f)/len(shorts),f"Short {i+1}/{len(shorts)}: {m}")
+                    result=e.render(p,d["info"],sh["clips"],ratio,fit,project_dir(pid)/filename,scaled,d["scenes"],burn[i])
+                    srt=None
+                    if d.get("transcript"):
+                        text,n=speech.for_timeline(d["transcript"],sh["clips"])
+                        if n:
+                            srt=filename[:-4]+".srt"
+                            (project_dir(pid)/srt).write_text(text,encoding="utf-8")
+                    d["exports"].insert(0,{"filename":filename,"info":result,"ratio":ratio,"fit":fit,"burned":bool(burn[i]),
+                        "batch":batch,"label":f"Short {i+1}/{len(shorts)} · {sh['score']:.0f} điểm","hook":sh["hook_text"][:200],
+                        "clips":sh["clips"],"srt":srt})
+                    video(d)
+                    save(d)
+            begin(pid,f"Đang tạo {len(shorts)} Shorts",task)
         elif name=="subtitle":
-            key=remote_settings(body)
+            use=body.get("use","local")
+            transcript=d.get("transcript")
+            key=provider=None
+            language=body.get("language","auto")
+            if language not in speech.LANGUAGES:
+                raise ValueError("Ngôn ngữ không hợp lệ.")
+            if transcript is None:
+                if use=="local" and not speech.whisper_setup():
+                    raise ValueError("Máy này chưa có Whisper.cpp. Chọn phụ đề qua API hoặc chạy bản cho Mac.")
+                if use=="api":
+                    key,provider=remote_settings(body)
+                elif use!="local":
+                    raise ValueError("Cách tạo phụ đề không hợp lệ.")
             filename="subtitle-"+uuid.uuid4().hex[:12]+".srt"
             def task(progress):
-                count=e.transcribe(p,d["info"],d["plan"],key,project_dir(pid)/filename,progress)
+                count=e.subtitles(p,d["info"],d["plan"],project_dir(pid)/filename,transcript,use,provider,key,language,progress)
                 d["subtitles"]={"filename":filename,"count":count}
                 save(d)
             begin(pid,"Đang tạo phụ đề",task)
@@ -327,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes((HERE/name).read_bytes(),mime)
             elif path=="/api/session":
                 with LOCK:
-                    self.send_json({"token":TOKEN,"projects":projects(),"files":workspace_videos(),"job":dict(JOB)})
+                    self.send_json({"token":TOKEN,"projects":projects(),"files":workspace_videos(),"job":dict(JOB),
+                                    "caps":CAPS,"providers":{k:{"name":v["name"],"default":v["default"]} for k,v in e.PROVIDERS.items()}})
             elif path=="/api/status":
                 with LOCK: self.send_json(dict(JOB))
             else:
@@ -347,10 +481,16 @@ class Handler(BaseHTTPRequestHandler):
                     at=e.number(q.get("t",[0])[0],0,max(0,d["info"]["duration"]-.05))
                     with THUMB_LOCK:
                         self.send_bytes(e.thumb(video(d),at),"image/jpeg")
+                elif kind=="captions":
+                    segs=d.get("transcript") or []
+                    vtt="WEBVTT\n\n"+"".join(f"{e.srt_time(s['start']).replace(',','.')} --> {e.srt_time(s['end']).replace(',','.')}\n{s['text']}\n\n" for s in segs)
+                    self.send_bytes(vtt.encode("utf-8"),"text/vtt; charset=utf-8")
                 elif kind=="output":
                     filename=q.get("name",[""])[0]
                     allowed=[x["filename"] for x in d["exports"]]
                     if d["subtitles"]: allowed.append(d["subtitles"]["filename"])
+                    if d.get("transcript_file"): allowed.append(d["transcript_file"])
+                    allowed+=[x["srt"] for x in d["exports"] if x.get("srt")]
                     if filename not in allowed:
                         raise ValueError("Tệp xuất không hợp lệ.")
                     self.send_file(project_dir(pid)/filename,"video/mp4" if filename.endswith(".mp4") else "application/x-subrip",q.get("download")==["1"])
@@ -372,6 +512,10 @@ class Handler(BaseHTTPRequestHandler):
             req=urlsplit(self.path)
             if req.path=="/api/upload":
                 self.upload(req)
+            elif req.path=="/api/models":
+                body=self.json_body()
+                provider=e.provider_of(body.get("provider","openrouter"))
+                self.send_json({"models":e.list_models(provider,api_key(body))})
             elif req.path=="/api/register":
                 body=self.json_body()
                 name=body.get("name")
@@ -440,7 +584,7 @@ def main():
     ROOT.mkdir(mode=0o700,exist_ok=True)
     safe_dir(ROOT)
     print(f"VideoAgent Studio đang chạy: http://localhost:{PORT}",flush=True)
-    ThreadingHTTPServer(("0.0.0.0",PORT), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("STUDIO_BIND","0.0.0.0"),PORT), Handler).serve_forever()
 
 
 if __name__=="__main__":
