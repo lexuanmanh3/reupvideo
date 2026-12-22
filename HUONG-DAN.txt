@@ -127,3 +127,21 @@ Bản cũ 1.0 của thư mục studio được giữ trong studio-ban-1.0.
   với API thật.
 - Tab Kết quả: "Xem khung hình" tách 6 khung để kiểm tra nhanh; tick nhiều video
   rồi "Nối các video đã chọn".
+
+7. TẠO VIDEO BẰNG MUSE WEB (tài khoản muse.ai của bạn, không cần API key)
+- Cần Google Chrome và chạy bằng bash 05-chay-tren-mac.sh (không dùng được
+  trong Docker). Lần đầu script tự cài thêm phần Muse web.
+- Tab "Prompt video AI" > cuối trang > Tạo bằng: Muse web.
+  a) Bấm "Đăng nhập Muse". Một cửa sổ Chrome riêng mở trang muse.ai.
+  b) Đăng nhập trong cửa sổ đó tới khi thấy khung chat.
+  c) Quay lại Studio, bấm "Tôi đã đăng nhập xong".
+  d) Điền prompt, tick đồng ý, bấm "Tạo video & nối các đoạn".
+- "Xem lượt còn lại": phần trăm lượt miễn phí đã dùng trong tuần. Studio cũng
+  tự xem lại sau mỗi video.
+- Hết lượt giữa chừng: các đoạn đã xong được giữ. Khi có lượt lại, bấm tạo
+  lại (không sửa prompt) để làm tiếp từ đoạn còn thiếu.
+- Studio không thấy mật khẩu. Phiên đăng nhập chỉ lưu trong thư mục muse-data
+  trên máy này, ai có thư mục đó dùng được tài khoản: không gửi cho người khác.
+  "Xóa tài khoản khỏi máy" sẽ xóa sạch thư mục này.
+- Đây là cách không chính thức (dùng muse2api, MIT). Muse có thể khóa tài khoản
+  hoặc đổi trang làm chức năng ngừng chạy. Nên dùng tài khoản phụ.

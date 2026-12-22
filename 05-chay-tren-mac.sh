@@ -41,6 +41,26 @@ if [[ ! -f "$STAMP" ]]; then
   touch "$STAMP"
 fi
 
+# Muse web: muse2api (MIT) ở đúng một phiên bản đã đọc code, môi trường Python riêng. Lỗi ở đây không chặn Studio.
+MUSE_REPO="https://github.com/czg86389-hub/muse2api"
+MUSE_COMMIT="82576f3c967d7fac06b0d92c693d6d31ea508748"
+MUSE_VENV="$ROOT/.venv-muse"
+install_muse() {
+  [[ -f "$MUSE_VENV/.cai-dat-$MUSE_COMMIT" ]] && return 0
+  echo "Đang cài phần Muse web (một lần)..."
+  mkdir -p "$ROOT/muse2api" &&
+  git -C "$ROOT/muse2api" init -q &&
+  git -C "$ROOT/muse2api" fetch -q --depth 1 "$MUSE_REPO" "$MUSE_COMMIT" &&
+  git -C "$ROOT/muse2api" checkout -q -f "$MUSE_COMMIT" &&
+  "$PY" -m venv "$MUSE_VENV" &&
+  "$MUSE_VENV/bin/pip" install -q --upgrade pip &&
+  "$MUSE_VENV/bin/pip" install -q -r "$ROOT/muse2api/requirements.txt" &&
+  touch "$MUSE_VENV/.cai-dat-$MUSE_COMMIT"
+}
+install_muse || echo "Chưa cài được phần Muse web; các phần khác vẫn dùng bình thường. Chạy lại script khi có mạng."
+[[ -d "/Applications/Google Chrome.app" || -d "$HOME/Applications/Google Chrome.app" ]] \
+  || echo "Chưa có Google Chrome: cần cài tại google.com/chrome nếu muốn dùng Muse web."
+
 mkdir -p "$MODELS"
 download() { # url đích
   [[ -s "$2" ]] && return 0

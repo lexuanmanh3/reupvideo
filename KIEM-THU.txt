@@ -37,3 +37,9 @@ KIỂM THỬ BẢN 1.1 (Linux x86_64, FFmpeg 6.1, Python 3.13)
 - PASS tạo Shorts hàng loạt, xuất kèm SRT riêng.
 - CHƯA thử: VideoToolbox, Whisper Metal và script 05 trên Mac thật; gọi
   OpenRouter/Vilao thật; giao diện trong trình duyệt thật.
+
+MUSE WEB (2026-12-22)
+- Đã thử với máy chủ giả lập: đăng nhập, xem lượt, tạo 3 đoạn, hết lượt ở đoạn
+  3, bấm lại làm tiếp, nối thành 1 video 30 giây, xóa tài khoản.
+- Đã thử muse2api thật: khởi động, nhận tài khoản, dừng sạch khi đóng Terminal.
+- CHƯA thử với muse.ai thật, tài khoản thật và trên máy Mac thật.

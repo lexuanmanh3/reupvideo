@@ -1,5 +1,8 @@
 # Môi trường và dữ liệu cục bộ, không đưa lên Git
 .venv/
+.venv-muse/
+muse2api/
+muse-data/
 models/
 workspace/
 studio-projects/
