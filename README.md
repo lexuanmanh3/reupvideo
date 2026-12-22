@@ -20,6 +20,7 @@ Video đặt trong `~/Downloads/VideoAgent-Mac-M1/workspace` (nếu không có, 
 - Xuất MP4 720p, VideoToolbox trên Mac, tự bám mặt người (MediaPipe/OpenCV), đốt phụ đề.
 - Tạo hàng loạt Shorts từ video dài.
 - Prompt video AI 6 phần (theo [muse-video-prompt-skill](https://github.com/masonmosen/muse-video-prompt-skill), MIT), tạo video qua `/v1/videos` (thử nghiệm), nối video, xem khung hình kiểm tra.
+- Ghép phim dài: chọn hàng trăm clip từ nguồn bất kỳ (Google Flow, MoonReel…), xếp thứ tự, ghép thành một phim tối đa 4 giờ; ghép tiếp các tập thành phim lớn.
 - Tạo video bằng tài khoản muse.ai của bạn qua [muse2api](https://github.com/czg86389-hub/muse2api) (MIT, không chính thức): đăng nhập trong Chrome riêng, xem lượt còn lại, làm tiếp khi hết lượt giữa chừng.
 
 ## Cấu trúc
@@ -32,9 +33,10 @@ studio/
   hooks.py     Đo âm lượng, chấm điểm hook trên máy
   reframe.py   Bám mặt người khi cắt khung dọc/vuông
   prompts.py   Prompt video AI 6 phần, tạo video qua API, nối video
+  films.py     Ghép nhiều clip thành phim dài
   muse.py      Tạo video qua muse.ai: khởi động muse2api, đăng nhập, gửi từng đoạn
   muse_cookies.py  Đọc cookie muse.ai từ cửa sổ Chrome đăng nhập
-  index.html, app.js, style.css   Giao diện
+  index.html, app.js, film.js, style.css   Giao diện (film.js: màn hình Ghép phim dài)
 ```
 
 Không có API key nào trong mã. Key nhập trên giao diện, chỉ gửi tới nhà cung cấp đã chọn.

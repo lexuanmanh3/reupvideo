@@ -17,10 +17,12 @@ import speech
 import reframe
 import prompts as pr
 import muse
+import films
 
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("STUDIO_WORKSPACE", "/work")).resolve()
 ROOT = WORK / "studio-projects"
+FILMS = WORK / "studio-films"
 PORT = int(os.environ.get("STUDIO_PORT", "7860"))
 TOKEN = secrets.token_urlsafe(32)
 LOCK = threading.RLock()
@@ -29,8 +31,8 @@ JOB = {"running": False, "progress": 0, "message": "", "project": None, "error":
 MAX_UPLOAD = 20 * 1024**3
 ID = re.compile(r"[a-f0-9]{32}\Z")
 CAPS = speech.capabilities() | {"face": reframe.available(), "encoder": "VideoToolbox" if e.hw_encoder() else "CPU",
-                                 "burn": e.burn_backend(), "version": 4}
-STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
+                                 "burn": e.burn_backend(), "version": 5}
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/film.js": ("film.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 
 
 def safe_file(p):
@@ -507,6 +509,57 @@ def muse_action(body):
     return muse.status()
 
 
+def film_view(d):
+    return {**d, "seconds": films.seconds(d)}
+
+
+def finished_videos():
+    """Videos made in the Studio that can be added to a film, newest first."""
+    out = [{"kind": "film", "id": f["id"], "name": x["filename"], "label": f["name"], "duration": x["info"]["duration"],
+            "at": x["made"]} for f in films.listing(FILMS) for x in f["outputs"]]
+    for p in projects():
+        try:
+            for x in load(p["id"])["exports"]:
+                f = ROOT / p["id"] / x["filename"]
+                if f.is_file():
+                    out.append({"kind": "project", "id": p["id"], "name": x["filename"], "at": f.stat().st_mtime,
+                                "label": p["name"] + " · " + (x.get("label") or "bản xuất"), "duration": x["info"]["duration"]})
+        except (ValueError, OSError, KeyError):
+            continue
+    return sorted(out, key=lambda x: -x["at"])[:200]
+
+
+def film_action(fid, name, body):
+    with LOCK:
+        available()
+        d = films.load(FILMS, fid)
+        if name == "order":
+            films.reorder(FILMS, d, body.get("ids"))
+        elif name == "remove":
+            films.remove(FILMS, d, body.get("clip"))
+        elif name == "settings":
+            films.settings(FILMS, d, body)
+        elif name == "addvideo":
+            x = next((x for x in finished_videos() if (x["kind"], x["id"], x["name"]) ==
+                      (body.get("kind"), body.get("id"), body.get("name"))), None)
+            if not x:
+                raise ValueError("Không tìm thấy video này.")
+            src = safe_file((FILMS if x["kind"] == "film" else ROOT) / x["id"] / x["name"])
+            films.add_existing(FILMS, d, src, x["label"] + src.suffix)
+        elif name == "deloutput":
+            films.remove_output(FILMS, d, body.get("name"))
+        elif name == "delete":
+            shutil.rmtree(films.folder(FILMS, fid))
+            return {"deleted": True}
+        elif name == "join":
+            if len(d["clips"]) < 2:
+                raise ValueError("Cần ít nhất 2 clip để ghép.")
+            begin(fid, "Đang ghép phim", lambda progress: films.join(FILMS, d, progress))
+        else:
+            raise ValueError("Tác vụ không hợp lệ.")
+        return film_view(d)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.0"
 
@@ -552,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Yêu cầu không hợp lệ.")
         return d
 
-    def send_file(self,p,mime,download=False):
+    def send_file(self,p,mime,download=False,filename=None):
         p=safe_file(p)
         total=p.stat().st_size
         start,end=0,total-1
@@ -577,7 +630,7 @@ class Handler(BaseHTTPRequestHandler):
         if code==206:
             self.send_header("Content-Range",f"bytes {start}-{end}/{total}")
         if download:
-            self.send_header("Content-Disposition","attachment; filename*=UTF-8''"+quote(p.name))
+            self.send_header("Content-Disposition","attachment; filename*=UTF-8''"+quote(filename or p.name))
         self.end_headers()
         if self.command=="HEAD":
             return
@@ -608,6 +661,10 @@ class Handler(BaseHTTPRequestHandler):
                                     "caps":CAPS,"providers":{k:{"name":v["name"],"default":v["default"]} for k,v in e.PROVIDERS.items()}})
             elif path=="/api/muse":
                 self.send_json(muse.status())
+            elif path=="/api/films":
+                self.send_json({"films":films.listing(FILMS),"videos":finished_videos()})
+            elif path.startswith("/api/film/"):
+                self.film_get(path,parse_qs(req.query))
             elif path=="/api/status":
                 with LOCK: self.send_json(dict(JOB))
             else:
@@ -657,6 +714,26 @@ class Handler(BaseHTTPRequestHandler):
             try: self.error_json(exc)
             except (BrokenPipeError,ConnectionResetError): pass
 
+    def film_get(self,path,q):
+        m=re.fullmatch(r"/api/film/([a-f0-9]{32})(?:/(thumb|clip|output))?",path)
+        if not m:
+            self.send_json({"error":"Không tìm thấy."},404); return
+        d=films.load(FILMS,m[1])
+        base=films.folder(FILMS,m[1])
+        name=q.get("name",[""])[0]
+        if not m[2]:
+            self.send_json(film_view(d))
+        elif m[2]=="output":
+            films.output(d,name)
+            title=re.sub(r'[\\/:*?"<>|]+'," ",d["name"]).strip(" .") or "phim"
+            self.send_file(base/name,"video/mp4",q.get("download")==["1"],title+".mp4")
+        else:
+            p=base/"clips"/films.clip(d,name)["file"]
+            if m[2]=="thumb":
+                self.send_file(p.with_suffix(".jpg"),"image/jpeg")
+            else:
+                self.send_file(p,{".webm":"video/webm",".mkv":"video/x-matroska",".mov":"video/quicktime"}.get(p.suffix,"video/mp4"))
+
     def do_POST(self):
         try:
             if not self.valid_host() or self.headers.get("X-Studio-Token")!=TOKEN:
@@ -667,6 +744,16 @@ class Handler(BaseHTTPRequestHandler):
             req=urlsplit(self.path)
             if req.path=="/api/upload":
                 self.upload(req)
+            elif req.path=="/api/films":
+                self.send_json(film_view(films.create(FILMS,self.json_body().get("name"))))
+            elif req.path.startswith("/api/film/"):
+                m=re.fullmatch(r"/api/film/([a-f0-9]{32})/([a-z]+)",req.path)
+                if not m:
+                    self.send_json({"error":"Không tìm thấy."},404); return
+                if m[2]=="upload":
+                    self.film_upload(m[1],req)
+                else:
+                    self.send_json(film_action(m[1],m[2],self.json_body()))
             elif req.path=="/api/muse":
                 self.send_json(muse_action(self.json_body()))
             elif req.path=="/api/models":
@@ -700,14 +787,51 @@ class Handler(BaseHTTPRequestHandler):
             try: self.error_json(exc)
             except (BrokenPipeError,ConnectionResetError): pass
 
-    def upload(self, req):
-        name=unquote(req.query[5:]) if req.query.startswith("name=") else ""
+    def upload_info(self, name):
         suffix=Path(name).suffix.lower()
         if suffix not in e.VIDEO_EXTS or len(name)>250:
             raise ValueError("Chọn MP4, MOV, M4V, MKV hoặc WebM.")
         size=int(self.headers.get("Content-Length","0"))
         if not 0<size<=MAX_UPLOAD:
             raise ValueError("Video rỗng hoặc vượt 20 GiB. Với tệp lớn hãy chép vào workspace.")
+        return suffix,size
+
+    def receive(self, p, size):
+        remaining=size
+        with p.open("xb") as f:
+            while remaining:
+                b=self.rfile.read(min(1024*1024,remaining))
+                if not b: raise ValueError("Tải video chưa hoàn tất.")
+                f.write(b)
+                remaining-=len(b)
+                with LOCK: JOB["progress"]=(size-remaining)/size
+
+    def film_upload(self, fid, req):
+        q=parse_qs(req.query)
+        name=q.get("name",[""])[0]
+        suffix,size=self.upload_info(name)
+        modified=e.number(q.get("modified",["0"])[0],0,1e15)
+        with LOCK:
+            available()
+            d=films.load(FILMS,fid)
+            films.check_room(d)
+            if shutil.disk_usage(FILMS).free < size+1024**3:
+                raise ValueError("Không đủ dung lượng trống (cần thêm ít nhất 1 GiB).")
+            JOB.update(running=True,progress=0,message="Đang thêm clip",project=fid,error="")
+        p=films.new_clip_path(FILMS,d,suffix)
+        try:
+            self.receive(p,size)
+            films.add(FILMS,d,p,name,modified)
+        except Exception:
+            p.unlink(missing_ok=True)
+            raise
+        finally:
+            with LOCK: JOB.update(running=False,message="Thêm clip kết thúc",progress=1)
+        self.send_json(film_view(d))
+
+    def upload(self, req):
+        name=unquote(req.query[5:]) if req.query.startswith("name=") else ""
+        suffix,size=self.upload_info(name)
         with LOCK:
             available()
             if shutil.disk_usage(ROOT).free < size+1024**3:
@@ -718,14 +842,7 @@ class Handler(BaseHTTPRequestHandler):
             JOB.update(running=True,progress=0,message="Đang nhập video",project=pid,error="")
         try:
             p=folder/("source"+suffix)
-            remaining=size
-            with p.open("xb") as f:
-                while remaining:
-                    b=self.rfile.read(min(1024*1024,remaining))
-                    if not b: raise ValueError("Tải video chưa hoàn tất.")
-                    f.write(b)
-                    remaining-=len(b)
-                    with LOCK: JOB["progress"]=(size-remaining)/size
+            self.receive(p,size)
             d=make_project(pid,p,Path(name).name)
         except Exception:
             shutil.rmtree(folder)
@@ -736,10 +853,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    if not WORK.is_dir() or ROOT.is_symlink():
+    if not WORK.is_dir() or ROOT.is_symlink() or FILMS.is_symlink():
         raise SystemExit("Workspace không hợp lệ.")
     ROOT.mkdir(mode=0o700,exist_ok=True)
     safe_dir(ROOT)
+    FILMS.mkdir(mode=0o700,exist_ok=True)
+    safe_dir(FILMS)
     for sig in (signal.SIGTERM,signal.SIGHUP):  # closing Terminal must also stop the Muse web process
         signal.signal(sig,lambda *_:sys.exit(0))
     print(f"VideoAgent Studio đang chạy: http://localhost:{PORT}",flush=True)

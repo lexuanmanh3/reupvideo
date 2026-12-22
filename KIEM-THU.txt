@@ -43,3 +43,15 @@ MUSE WEB (2026-12-22)
   3, bấm lại làm tiếp, nối thành 1 video 30 giây, xóa tài khoản.
 - Đã thử muse2api thật: khởi động, nhận tài khoản, dừng sạch khi đóng Terminal.
 - CHƯA thử với muse.ai thật, tài khoản thật và trên máy Mac thật.
+
+GHÉP PHIM DÀI (2026-12-22, Linux, trình duyệt Chromium thật)
+- PASS 450 clip 8 giây chọn một lần, ghép thành phim 1 giờ 00 phút 06 giây: đủ
+  450 clip, hình và tiếng của từng clip bắt đầu đúng chỗ. Clip thử là hình màu đơn
+  giản; một phần bước chuẩn bị clip chạy song song bằng script thử cho nhanh.
+- PASS trộn clip 16:9, 9:16, 720p, 1080p, 24/25/30/60 hình/giây, MP4/MOV/WebM,
+  không tiếng, tiếng ngắn hơn hình.
+- PASS tệp hỏng bị từ chối, clip lỗi được báo đúng số thứ tự, ngắt giữa chừng rồi
+  ghép tiếp, bộ mã hóa phần cứng lỗi thì chuyển cả phim sang CPU.
+- PASS xếp thứ tự bằng ô số và kéo thả, bỏ qua clip trùng, thêm phim đã ghép vào phim khác.
+- CHƯA thử: trên máy Mac thật (VideoToolbox), clip tải thật từ Google Flow, nút
+  xóa phim và xóa bản đã ghép.
