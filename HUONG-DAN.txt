@@ -145,3 +145,17 @@ Bản cũ 1.0 của thư mục studio được giữ trong studio-ban-1.0.
   "Xóa tài khoản khỏi máy" sẽ xóa sạch thư mục này.
 - Đây là cách không chính thức (dùng muse2api, MIT). Muse có thể khóa tài khoản
   hoặc đổi trang làm chức năng ngừng chạy. Nên dùng tài khoản phụ.
+
+8. GHÉP PHIM DÀI TỪ NHIỀU CLIP NGẮN
+- Bấm "Ghép phim dài" ở cột trái, đặt tên phim.
+- Bấm "Chọn các clip", vào thư mục chứa clip, bấm Cmd+A để chọn tất cả rồi mở.
+  Tối đa 1000 clip mỗi phim. Clip từ nguồn nào cũng được, khác cỡ hay không có
+  tiếng đều ghép được. Chọn trùng thì clip đã có được bỏ qua.
+- Thứ tự: clip thêm một lần được xếp theo tên (1, 2, 10...). Có nút xếp theo
+  tên, theo giờ tạo tệp, hoặc kéo thả, hoặc gõ số thứ tự mới vào ô số.
+- Bấm "Ghép thành phim". Bị ngắt giữa chừng thì mở lại Studio rồi bấm ghép
+  lại, các clip đã chuẩn bị xong không phải làm lại.
+- Ghép các tập thành phim 1 tiếng: tạo phim mới, chọn từng tập trong ô "Hoặc
+  thêm video đã làm trong Studio".
+- Studio giữ một bản sao của các clip. Phim 1 tiếng cần trống khoảng 7 GB khi
+  ghép ở 720p, khoảng 10 GB ở 1080p. Xong việc có thể bấm "Xóa phim này" để lấy lại chỗ.
