@@ -72,9 +72,16 @@
         <div class="ai-settings"><label class="wide">Cảnh (1 câu)<input id="f_scene"></label><label class="wide">Nhân vật (chép nguyên văn vào mọi đoạn)<textarea id="f_character" rows="2"></textarea></label><label class="wide">Bối cảnh<textarea id="f_setting" rows="2"></textarea></label><label class="wide">Diễn biến (mỗi dòng "0-3: hành động")<textarea id="f_beats" rows="4"></textarea></label><label class="wide">Máy quay<textarea id="f_camera" rows="2"></textarea></label><label>Âm thanh<textarea id="f_audio" rows="2"></textarea></label><label>Lời thoại<textarea id="f_dialogue" rows="2"></textarea></label><label class="wide">Hạn chế<textarea id="f_restrictions" rows="2"></textarea></label></div>
         <div id="pOut" class="prompt-list"></div>
         <div class="sep"></div>
-        <h2>Tạo video từ prompt (thử nghiệm)</h2><p class="hint">Gửi từng đoạn tới API tạo video <code>/v1/videos</code> của nhà cung cấp đã chọn (Vilao có), rồi tự nối thành một video. Tên model, độ dài cho phép và giá tùy nhà cung cấp. Mỗi đoạn có thể mất vài phút và tốn phí.</p>
-        <div class="ai-settings"><label>Model tạo video<input id="vModelView" disabled></label><label>Giây mỗi đoạn<select id="vSeconds"><option>4</option><option selected>8</option><option>10</option><option>12</option></select></label></div>
-        <label class="check"><input id="vConsent" type="checkbox"> Tôi đồng ý gửi prompt để tạo video, có thể tốn phí cho mỗi đoạn.</label>
+        <h2>Tạo video từ prompt (thử nghiệm)</h2>
+        <label>Tạo bằng<select id="vEngine"><option value="muse">Muse web (tài khoản muse.ai của bạn, không cần API key)</option><option value="api">API có phí (Vilao…)</option></select></label>
+        <div id="museBox"><p class="hint">Studio gửi từng đoạn prompt lên muse.ai bằng tài khoản của bạn, tải video về rồi tự nối. Mỗi đoạn thường mất vài phút và trừ vào lượt dùng của tài khoản.</p>
+          <p class="hint warn">Đây là cách không chính thức, Muse có thể khóa tài khoản. Nên dùng tài khoản phụ.</p>
+          <p id="museState" class="hint"></p>
+          <div class="actions"><button id="museLogin">Đăng nhập Muse</button><button id="museDone" class="primary" hidden>Tôi đã đăng nhập xong</button><button id="museCancel" hidden>Hủy</button><button id="museQuota" hidden>Xem lượt còn lại</button><button id="museLogout" hidden>Xóa tài khoản khỏi máy</button></div>
+          <label class="check"><input id="museChain" type="checkbox" checked> Nối liền mạch: lấy khung hình cuối của đoạn trước làm khung đầu đoạn sau</label></div>
+        <div id="apiBox" hidden><p class="hint">Gửi từng đoạn tới API tạo video <code>/v1/videos</code> của nhà cung cấp đã chọn (Vilao có), rồi tự nối thành một video. Tên model, độ dài cho phép và giá tùy nhà cung cấp. Mỗi đoạn có thể mất vài phút và tốn phí.</p>
+        <div class="ai-settings"><label>Model tạo video<input id="vModelView" disabled></label><label>Giây mỗi đoạn<select id="vSeconds"><option>4</option><option selected>8</option><option>10</option><option>12</option></select></label></div></div>
+        <label class="check"><input id="vConsent" type="checkbox"> <span id="vConsentText"></span></label>
         <div class="actions"><button id="vRun" class="primary">Tạo video & nối các đoạn</button><span id="status-gen2" class="inline-status"></span></div></section>
       <section id="exports" class="tab-content" hidden><div class="panel-head"><h2>Video và phụ đề đã xuất</h2><button id="joinSel" disabled>Nối các video đã chọn</button></div><div id="outputs"></div></section>
     </div>

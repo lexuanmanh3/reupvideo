@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sys
 import threading
 import uuid
@@ -15,6 +16,7 @@ import hooks as hk
 import speech
 import reframe
 import prompts as pr
+import muse
 
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("STUDIO_WORKSPACE", "/work")).resolve()
@@ -27,7 +29,7 @@ JOB = {"running": False, "progress": 0, "message": "", "project": None, "error":
 MAX_UPLOAD = 20 * 1024**3
 ID = re.compile(r"[a-f0-9]{32}\Z")
 CAPS = speech.capabilities() | {"face": reframe.available(), "encoder": "VideoToolbox" if e.hw_encoder() else "CPU",
-                                 "burn": e.burn_backend(), "version": 3}
+                                 "burn": e.burn_backend(), "version": 4}
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 
 
@@ -416,6 +418,36 @@ def action(pid, name, body):
             d["video_prompt"]={"fields":fields,"variant":variant,"ratio":ratio,"duration":duration,
                                "segments":pr.build(fields,variant,duration,ratio)}
             save(d)
+        elif name=="generate" and body.get("engine")=="muse":
+            vp=d.get("video_prompt")
+            if not vp or not vp.get("segments"):
+                raise ValueError("Hãy tạo prompt trước.")
+            if body.get("consent") is not True:
+                raise ValueError("Cần xác nhận gửi prompt lên Muse.")
+            muse.ready()
+            chain=body.get("chain") is True
+            job=muse.job_key(vp["segments"],vp["ratio"],chain)
+            partial=d.get("muse_partial") or {}
+            stem,made="muse-"+uuid.uuid4().hex[:8],[]
+            if partial.get("job")==job and all((project_dir(pid)/n).is_file() for n in partial["files"]):
+                stem,made=partial["stem"],partial["files"]
+            def task(progress):
+                folder=project_dir(pid)
+                def checkpoint(names):
+                    d["muse_partial"]={"job":job,"stem":stem,"files":names}
+                    save(d)
+                files=muse.generate(vp["segments"],vp["ratio"],chain,folder,stem,made,checkpoint,lambda f,m:progress(f*.9,m))
+                filename=stem+".mp4"
+                result=pr.stitch(files,vp["ratio"],folder/filename,lambda f,m:progress(.9+f*.1,m))
+                d.pop("muse_partial",None)
+                d["exports"].insert(0,{"filename":filename,"info":result,"ratio":vp["ratio"],"label":f"Muse web · {len(files)} đoạn",
+                                       "hook":vp["fields"].get("scene","")[:200],"segments":[f.name for f in files]})
+                save(d)
+                try:
+                    muse.refresh_quota()
+                except ValueError:
+                    pass  # the video is done; the old usage figure stays
+            begin(pid,"Đang tạo video bằng Muse web",task)
         elif name=="generate":
             key,provider=remote_settings(body)
             model=model_name({"model":body.get("video_model")})
@@ -451,6 +483,28 @@ def action(pid, name, body):
         else:
             raise ValueError("Tác vụ không hợp lệ.")
         return d
+
+
+def muse_action(body):
+    do=body.get("do")
+    with LOCK:
+        available()
+        if do=="login":
+            muse.login_open()
+        elif do=="cancel":
+            muse.login_cancel()
+        elif do=="logout":
+            muse.logout()
+        elif do=="finish":
+            begin(None,"Đang kiểm tra tài khoản Muse",muse.login_finish)
+        elif do=="quota":
+            def task(progress):
+                progress(.3,"Đang xem lượt dùng Muse")
+                muse.refresh_quota()
+            begin(None,"Đang xem lượt dùng Muse",task)
+        else:
+            raise ValueError("Tác vụ không hợp lệ.")
+    return muse.status()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -552,6 +606,8 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     self.send_json({"token":TOKEN,"projects":projects(),"files":workspace_videos(),"job":dict(JOB),
                                     "caps":CAPS,"providers":{k:{"name":v["name"],"default":v["default"]} for k,v in e.PROVIDERS.items()}})
+            elif path=="/api/muse":
+                self.send_json(muse.status())
             elif path=="/api/status":
                 with LOCK: self.send_json(dict(JOB))
             else:
@@ -611,6 +667,8 @@ class Handler(BaseHTTPRequestHandler):
             req=urlsplit(self.path)
             if req.path=="/api/upload":
                 self.upload(req)
+            elif req.path=="/api/muse":
+                self.send_json(muse_action(self.json_body()))
             elif req.path=="/api/models":
                 body=self.json_body()
                 provider=e.provider_of(body.get("provider","openrouter"))
@@ -682,8 +740,13 @@ def main():
         raise SystemExit("Workspace không hợp lệ.")
     ROOT.mkdir(mode=0o700,exist_ok=True)
     safe_dir(ROOT)
+    for sig in (signal.SIGTERM,signal.SIGHUP):  # closing Terminal must also stop the Muse web process
+        signal.signal(sig,lambda *_:sys.exit(0))
     print(f"VideoAgent Studio đang chạy: http://localhost:{PORT}",flush=True)
-    ThreadingHTTPServer((os.environ.get("STUDIO_BIND","0.0.0.0"),PORT), Handler).serve_forever()
+    try:
+        ThreadingHTTPServer((os.environ.get("STUDIO_BIND","0.0.0.0"),PORT), Handler).serve_forever()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__=="__main__":
